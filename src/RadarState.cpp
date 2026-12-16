@@ -33,6 +33,7 @@ void RadarState::Configure(int spokes_per_rev, int max_spoke_len,
   count_angle_ = -1;
   last_count_ = 0;
   count_whole_ = false;
+  counted_ = false;
   range_ = 0;
   has_data_ = false;
   ++generation_;
@@ -102,10 +103,12 @@ void RadarState::WriteSpoke(uint32_t angle, const uint8_t* data, size_t len,
   }
   const int n = (row - first + rows_) % rows_ + 1;
   for (int i = 0; i < n; ++i) WriteRow((first + i) % rows_, data, len);
-  // The first sweep has no neighbours to judge an echo by, so it is drawn as
-  // it arrives.
-  if (processing_ == SpokeProcessing::kSmooth && sweeps_ > 0)
-    for (int i = 0; i < n; ++i) SmoothRow((first + i) % rows_);
+  // Drawn as it arrives while there are no neighbours to judge an echo by: in
+  // the first sweep, and until the spokes are counted, as neighbouring rows
+  // are then mostly copies of one spoke and every echo would look solid.
+  if (processing_ == SpokeProcessing::kSmooth && sweeps_ > 0 &&
+      (counted_ || !sparse_))
+    for (int i = 0; i < n; ++i) SmoothRow((first + i) % rows_, data);
   last_angle_ = angle;
   range_ = range_meters;
   has_data_ = true;
@@ -140,6 +143,7 @@ void RadarState::CountSpoke(uint32_t angle) {
           last_count_ > 0 && std::abs(count_ - last_count_) * 20 <= count_;
       const int rows = std::min(std::max(count_, last_count_), spokes_);
       if (agree && std::abs(rows - rows_) * 10 > rows_) SetRows(rows);
+      if (agree) counted_ = true;
       last_count_ = count_;
     }
     count_whole_ = true;
@@ -170,7 +174,9 @@ void RadarState::SetRows(int rows) {
 // or drop one that stands alone. It looks at neighbouring rows, which is only
 // meaningful once every row holds a spoke, hence on top of the reduced rows.
 // Only echo strengths are changed: Doppler and trail indices are categories.
-void RadarState::SmoothRow(int row) {
+// Judges the data received, not what is in the row: when one spoke covers
+// several rows, filtering the row before has already strengthened this one.
+void RadarState::SmoothRow(int row, const uint8_t* data) {
   const int special = layout_.pixel_colors;  // first index that is no strength
   const int medium = band_medium_, strong = band_strong_;
   if (special <= 1 || medium <= 0 || strong <= medium || rows_ < 9) return;
@@ -190,7 +196,7 @@ void RadarState::SmoothRow(int row) {
   };
 
   for (int i = 0; i < spoke_len_[row]; ++i) {
-    const int v = cells[4][i];
+    const int v = data[i];
     if (v <= 1 || v >= special) continue;
     int wide_sum = 0, wide_max = 0, narrow_sum = 0, narrow_max = 0;
     for (int n = 0; n < 9; ++n) {
@@ -205,6 +211,7 @@ void RadarState::SmoothRow(int row) {
     }
 
     uint8_t& out = cells[4][i];
+    out = static_cast<uint8_t>(v);
     if (v > strong) {
       if (wide_sum > 3 * strong) {  // part of something solid
         out = scale(v, 135);
@@ -243,6 +250,7 @@ void RadarState::SetSpokeProcessing(SpokeProcessing mode) {
   count_angle_ = -1;
   last_count_ = 0;
   count_whole_ = false;
+  counted_ = false;
   has_data_ = false;
   ++generation_;
 }

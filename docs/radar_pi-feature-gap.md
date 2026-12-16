@@ -341,13 +341,15 @@ angles received left gaps that showed as moiré (#147). `RadarState` now follows
 the server's *Spoke Processing* control, with the same four methods as mayara's
 web GUI: Clean, Fill, Reduce (the server's default for Furuno) and Smooth.
 
-Two of them deliberately differ from the web GUI:
+Two of them differ from the web GUI of mayara-server 3.18.0. The same changes
+are proposed there in MarineYachtRadar/mayara-server#987 and #988:
 
 - **Reduce** also fills the rows passed over. With uneven steps 4 to 10% of them
   got no spoke in a given revolution, and kept an old echo. It draws in Fill
   fashion while it counts, rather than showing nothing.
 - **Smooth** works on the reduced rows. On the reported angles most neighbours
-  are empty, so there is nothing to smooth with.
+  are empty, so there is nothing to smooth with. Doppler and trail colours stay
+  as they are.
 
 Smoothing between the spokes of a low-resolution radar is something else, and
 still open (#142).

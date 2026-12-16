@@ -150,7 +150,7 @@ class RadarState {
   void CountSpoke(uint32_t angle);  // counts spokes per revolution
   void SetRows(int rows);           // re-divides the circle, keeps the picture
   void WriteRow(int row, const uint8_t* data, size_t len);
-  void SmoothRow(int row);          // filters a row just written
+  void SmoothRow(int row, const uint8_t* data);  // filters a row just written
   void ResetSweep();                // forget where the sweep was
 
   mutable std::mutex m_;
@@ -167,6 +167,7 @@ class RadarState {
   int count_ = 0;             // distinct angles so far this revolution
   int last_count_ = 0;        // and in the revolution before; 0 = none yet
   bool count_whole_ = false;  // counting started at the start of a revolution
+  bool counted_ = false;      // two revolutions agreed, so rows_ is settled
   std::vector<Rgba> legend_;      // in use: the server's, or re-coloured
   std::vector<Rgba> legend_src_;  // exactly as the server sent it
   LegendLayout layout_;

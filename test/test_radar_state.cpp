@@ -758,6 +758,45 @@ TEST_CASE("smooth keeps a solid echo, drops a speck, spares Doppler") {
   }
 }
 
+TEST_CASE("smooth draws as received until the spokes are counted") {
+  Fixture f;
+  Sparse(f.state, SpokeProcessing::kSmooth);
+  f.state.SetLegendBands(1, 4, 8);
+  LegendLayout layout;
+  layout.pixel_colors = 12;
+  f.state.SetLegendLayout(layout);
+  // Two sweeps and a bit: one lone strong spoke, repeated over 8 rows.
+  for (int a = 0; a < 2 * kAngles + 700; a += 8) {
+    const std::vector<uint8_t> d(4, a % kAngles == 600 ? 9 : 0);
+    f.state.WriteSpoke(static_cast<uint32_t>(a % kAngles), d.data(), d.size(),
+                       1852);
+  }
+  f.Refresh();
+  REQUIRE(f.state.RowCount() == kAngles);
+  CHECK(f.At(269, CellDist(f.size, 1, 4)).r == 90);
+}
+
+TEST_CASE("smooth strengthens every row of a repeated spoke alike") {
+  Fixture f;
+  Sparse(f.state, SpokeProcessing::kSmooth);
+  f.state.SetLegendBands(1, 4, 8);
+  LegendLayout layout;
+  layout.pixel_colors = 25;
+  f.state.SetLegendLayout(layout);
+  // A solid ring, then a sweep that loses the spoke at 400, so that the next
+  // one covers rows 50 and 51.
+  for (int rev = 0; rev < 6; ++rev)
+    for (int a = 0; a < kAngles; a += 8) {
+      if (rev == 5 && a == 400) continue;
+      if (rev == 5 && a > 408) break;
+      const std::vector<uint8_t> d(4, 9);
+      f.state.WriteSpoke(static_cast<uint32_t>(a), d.data(), d.size(), 1852);
+    }
+  f.Refresh();
+  REQUIRE(f.state.RowCount() == 100);
+  CHECK(f.At(185.4, CellDist(f.size, 1, 4)).r == 120);  // row 51: 9 * 1.35
+}
+
 TEST_CASE("only a real change of method erases the picture") {
   RadarState s;
   Sparse(s, SpokeProcessing::kFill);
