@@ -167,7 +167,7 @@ class RadarState {
   int count_ = 0;             // distinct angles so far this revolution
   int last_count_ = 0;        // and in the revolution before; 0 = none yet
   bool count_whole_ = false;  // counting started at the start of a revolution
-  bool counted_ = false;      // two revolutions agreed, so rows_ is settled
+  bool counted_ = false;      // the last whole revolution about filled rows_
   std::vector<Rgba> legend_;      // in use: the server's, or re-coloured
   std::vector<Rgba> legend_src_;  // exactly as the server sent it
   LegendLayout layout_;

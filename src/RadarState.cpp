@@ -143,7 +143,8 @@ void RadarState::CountSpoke(uint32_t angle) {
           last_count_ > 0 && std::abs(count_ - last_count_) * 20 <= count_;
       const int rows = std::min(std::max(count_, last_count_), spokes_);
       if (agree && std::abs(rows - rows_) * 10 > rows_) SetRows(rows);
-      if (agree) counted_ = true;
+      // With far fewer spokes than rows, many rows are copies of a neighbour.
+      counted_ = (rows_ - count_) * 10 <= rows_;
       last_count_ = count_;
     }
     count_whole_ = true;

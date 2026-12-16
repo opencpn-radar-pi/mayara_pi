@@ -776,6 +776,32 @@ TEST_CASE("smooth draws as received until the spokes are counted") {
   CHECK(f.At(269, CellDist(f.size, 1, 4)).r == 90);
 }
 
+TEST_CASE("smooth pauses only while a new range brings far fewer spokes") {
+  // Settled at 100 rows, then two sweeps and a bit at another range, with one
+  // strong spoke at 592 on its own.
+  for (int step : {8, 16}) {
+    CAPTURE(step);
+    Fixture f;
+    Sparse(f.state, SpokeProcessing::kSmooth);
+    f.state.SetLegendBands(1, 4, 8);
+    LegendLayout layout;
+    layout.pixel_colors = 12;
+    f.state.SetLegendLayout(layout);
+    Sweep(f.state, {8}, 0, 5);
+    REQUIRE(f.state.RowCount() == 100);
+    for (int a = 0; a < kAngles + 700; a += step) {
+      const std::vector<uint8_t> d(4, a % kAngles == 592 ? 9 : 0);
+      f.state.WriteSpoke(static_cast<uint32_t>(a % kAngles), d.data(),
+                         d.size(), 3704);
+    }
+    f.Refresh();
+    REQUIRE(f.state.RowCount() == 100);
+    // Row 74. As many spokes as before: filtered, a lone echo is weakened.
+    // Half as many: each covers two rows, so it is drawn as received.
+    CHECK(f.At(268.2, CellDist(f.size, 1, 4)).r == (step == 8 ? 70 : 90));
+  }
+}
+
 TEST_CASE("smooth strengthens every row of a repeated spoke alike") {
   Fixture f;
   Sparse(f.state, SpokeProcessing::kSmooth);
