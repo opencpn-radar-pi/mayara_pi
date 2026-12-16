@@ -808,10 +808,11 @@ static void ApplyControlValue(Radar* radar, const std::string& id,
                               const ControlValue& v) {
   radar->controls.SetValue(id, v);
   if (id != "spokeProcessing" || !v.has_value) return;
-  const int mode = static_cast<int>(v.value);
-  radar->state.SetSpokeProcessing(mode >= 0 && mode <= 3
-                                      ? static_cast<SpokeProcessing>(mode)
-                                      : SpokeProcessing::kClean);
+  // Checked before the conversion, which is undefined for a value out of range.
+  radar->state.SetSpokeProcessing(
+      v.value >= 0 && v.value <= 3
+          ? static_cast<SpokeProcessing>(static_cast<int>(v.value))
+          : SpokeProcessing::kClean);
 }
 
 bool MayaraClient::FetchCapabilities(Radar* radar) {

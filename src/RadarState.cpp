@@ -182,9 +182,12 @@ void RadarState::SmoothRow(int row, const uint8_t* data) {
   if (special <= 1 || medium <= 0 || strong <= medium || rows_ < 9) return;
 
   uint8_t* cells[9];  // rows -4..+4, cells[4] being this one
-  for (int d = -4; d <= 4; ++d)
-    cells[d + 4] =
-        &raster_[static_cast<size_t>((row + d + rows_) % rows_) * maxlen_];
+  for (int d = -4; d <= 4; ++d) {
+    const int r = (row + d + rows_) % rows_;
+    cells[d + 4] = &raster_[static_cast<size_t>(r) * maxlen_];
+    // Erasing only marks a row empty; its old echoes must not count here.
+    if (spoke_len_[r] == 0) std::memset(cells[d + 4], 0, maxlen_);
+  }
   // A moving target is a solid echo; the trail one left behind is not.
   auto strength = [&](uint8_t v) -> int {
     if (v < special) return v;

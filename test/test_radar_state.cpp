@@ -797,6 +797,29 @@ TEST_CASE("smooth strengthens every row of a repeated spoke alike") {
   CHECK(f.At(185.4, CellDist(f.size, 1, 4)).r == 120);  // row 51: 9 * 1.35
 }
 
+TEST_CASE("smooth is not swayed by echoes that were erased") {
+  Fixture f;
+  Sparse(f.state, SpokeProcessing::kSmooth);
+  f.state.SetLegendBands(1, 4, 8);
+  LegendLayout layout;
+  layout.pixel_colors = 12;
+  f.state.SetLegendLayout(layout);
+  Sweep(f.state, {8}, 9, 6);
+  f.state.Clear();
+  auto write = [&](int a, uint8_t value) {
+    const std::vector<uint8_t> d(4, value);
+    f.state.WriteSpoke(static_cast<uint32_t>(a), d.data(), d.size(), 1852);
+  };
+  // Nothing anywhere, rows 46 to 49 not swept yet, then a weak speck beside
+  // them in row 50.
+  for (int a = 400; a < kAngles; a += 8) write(a, 0);
+  for (int a = 0; a <= 360; a += 8) write(a, 0);
+  write(400, 2);
+  f.Refresh();
+  REQUIRE(f.state.RowCount() == 100);
+  CHECK(f.At(181.8, CellDist(f.size, 1, 4)).a == 0);
+}
+
 TEST_CASE("only a real change of method erases the picture") {
   RadarState s;
   Sparse(s, SpokeProcessing::kFill);
