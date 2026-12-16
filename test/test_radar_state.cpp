@@ -602,4 +602,172 @@ TEST_CASE("position is remembered once the spokes carry one") {
   CHECK(lon == doctest::Approx(5.1214201));
 }
 
+// --- Radars that skip angles -----------------------------------------------
+
+namespace {
+
+// 800 reported angles, of which a revolution sends those `steps` lands on.
+constexpr int kAngles = 800;
+
+void Sweep(RadarState& s, const std::vector<int>& steps, uint8_t value,
+           int revolutions = 1, uint32_t range = 1852) {
+  const std::vector<uint8_t> echo(4, value);
+  for (int rev = 0; rev < revolutions; ++rev)
+    for (size_t a = 0, i = 0; a < kAngles; a += steps[i++ % steps.size()])
+      s.WriteSpoke(static_cast<uint32_t>(a), echo.data(), echo.size(), range);
+}
+
+// Pixels with an echo, as a share of the pixels inside the disc. The fixture
+// echoes fill every cell, so anything short of 1 is a gap between spokes.
+double Coverage(RadarState& s, int red = -1) {
+  std::vector<uint8_t> disc;
+  const int size = s.CopyDisc(disc);
+  const double c = size / 2.0, radius = size / 2.0 - 2.0;
+  size_t in = 0, on = 0;
+  for (int y = 0; y < size; ++y)
+    for (int x = 0; x < size; ++x) {
+      if (std::hypot(x - c, y - c) > radius) continue;
+      ++in;
+      const uint8_t* p = &disc[(static_cast<size_t>(y) * size + x) * 4];
+      if (p[3] && (red < 0 || p[0] == red)) ++on;
+    }
+  return in ? static_cast<double>(on) / in : 0.0;
+}
+
+RadarState& Sparse(RadarState& s, SpokeProcessing mode) {
+  s.Configure(kAngles, 4, CountingLegend(20));
+  s.SetSparseSpokes(true);
+  s.SetSpokeProcessing(mode);
+  return s;
+}
+
+// Uneven, like a DRS4D-NXT's: 100 spokes over 800 angles.
+const std::vector<int> kUneven{4, 8, 12, 6, 10};
+
+}  // namespace
+
+TEST_CASE("clean leaves the angles a radar skips empty") {
+  RadarState s;
+  Sparse(s, SpokeProcessing::kClean);
+  Sweep(s, kUneven, 5, 2);
+  CHECK(Coverage(s) < 0.2);
+  CHECK(s.RowCount() == kAngles);
+}
+
+TEST_CASE("fill leaves no gaps and no echoes from an earlier revolution") {
+  RadarState s;
+  Sparse(s, SpokeProcessing::kFill);
+  Sweep(s, kUneven, 5, 2);
+  CHECK(Coverage(s) == 1.0);
+  Sweep(s, {10, 6, 12, 8, 4}, 7);  // the same radar, landing elsewhere
+  CHECK(Coverage(s, 70) == 1.0);
+  CHECK(s.RowCount() == kAngles);
+}
+
+TEST_CASE("reduce settles on the spokes really sent, without blanking") {
+  RadarState s;
+  Sparse(s, SpokeProcessing::kReduce);
+  Sweep(s, kUneven, 5, 2);
+  CHECK(s.RowCount() == kAngles);  // still counting
+  CHECK(Coverage(s) == 1.0);       // but already solid
+  Sweep(s, kUneven, 5, 2);
+  CHECK(s.RowCount() == 100);
+  CHECK(Coverage(s) == 1.0);
+  // Uneven steps pass over some of the 100 rows; none may keep an old echo.
+  Sweep(s, {10, 6, 12, 8, 4}, 7);
+  CHECK(Coverage(s, 70) == 1.0);
+}
+
+TEST_CASE("reduce counts an angle that is sent twice once") {
+  RadarState s;
+  Sparse(s, SpokeProcessing::kReduce);
+  Sweep(s, {8, 0}, 5, 5);
+  CHECK(s.RowCount() == 100);
+  CHECK(Coverage(s) == 1.0);
+}
+
+TEST_CASE("reduce follows a radar that starts sending more spokes") {
+  RadarState s;
+  Sparse(s, SpokeProcessing::kReduce);
+  Sweep(s, {8}, 5, 5);
+  REQUIRE(s.RowCount() == 100);
+  Sweep(s, {4}, 5, 5, 3704);
+  CHECK(s.RowCount() == 200);
+  CHECK(Coverage(s) == 1.0);
+}
+
+TEST_CASE("a lost sector is left alone, not painted with one spoke") {
+  RadarState s;
+  Sparse(s, SpokeProcessing::kFill);
+  const std::vector<uint8_t> echo(4, 5);
+  s.WriteSpoke(0, echo.data(), echo.size(), 1852);
+  s.WriteSpoke(400, echo.data(), echo.size(), 1852);
+  CHECK(Coverage(s) < 0.01);
+  s.WriteSpoke(390, echo.data(), echo.size(), 1852);  // a step back
+  CHECK(Coverage(s) < 0.01);
+}
+
+TEST_CASE("a gap is not filled across a range change") {
+  RadarState s;
+  Sparse(s, SpokeProcessing::kFill);
+  const std::vector<uint8_t> echo(4, 5);
+  s.WriteSpoke(0, echo.data(), echo.size(), 1852);
+  s.WriteSpoke(20, echo.data(), echo.size(), 3704);
+  CHECK(Coverage(s) < 0.005);
+}
+
+TEST_CASE("a radar that sends every angle keeps its last sweep in a gap") {
+  RadarState s;
+  Sparse(s, SpokeProcessing::kFill);
+  s.SetSparseSpokes(false);
+  Sweep(s, {1}, 5);
+  Sweep(s, {2}, 7);
+  CHECK(Coverage(s, 70) == doctest::Approx(0.5).epsilon(0.05));
+  CHECK(Coverage(s) == 1.0);
+}
+
+TEST_CASE("smooth keeps a solid echo, drops a speck, spares Doppler") {
+  // Returns: low 1, medium 4, strong 8; strengths are 1..11, Doppler is 12.
+  for (const SpokeProcessing mode :
+       {SpokeProcessing::kReduce, SpokeProcessing::kSmooth}) {
+    const bool smooth = mode == SpokeProcessing::kSmooth;
+    CAPTURE(smooth);
+    Fixture f;
+    Sparse(f.state, mode);
+    f.state.SetLegendBands(1, 4, 8);
+    LegendLayout layout;
+    layout.pixel_colors = 12;
+    layout.doppler_approaching = 12;
+    f.state.SetLegendLayout(layout);
+    for (int rev = 0; rev < 6; ++rev)
+      for (int a = 0; a < kAngles; a += 8) {
+        // Cell 1: solid over 45..135 degrees. Cell 2: one weak speck at 270,
+        // cell 3: one lone Doppler return there.
+        const bool solid = a >= 100 && a <= 300, speck = a == 600;
+        const std::vector<uint8_t> d{0, static_cast<uint8_t>(solid ? 9 : 0),
+                                     static_cast<uint8_t>(speck ? 2 : 0),
+                                     static_cast<uint8_t>(speck ? 12 : 0)};
+        f.state.WriteSpoke(static_cast<uint32_t>(a), d.data(), d.size(), 1852);
+      }
+    f.Refresh();
+    REQUIRE(f.state.RowCount() == 100);
+    const double speck = 271.8;  // the middle of row 75
+    CHECK(f.At(90, CellDist(f.size, 1, 4)).r == (smooth ? 110 : 90));
+    CHECK(f.At(speck, CellDist(f.size, 2, 4)).a == (smooth ? 0 : 255));
+    CHECK(f.At(speck, CellDist(f.size, 3, 4)).r == 120);
+  }
+}
+
+TEST_CASE("only a real change of method erases the picture") {
+  RadarState s;
+  Sparse(s, SpokeProcessing::kFill);
+  Sweep(s, {8}, 5);
+  const uint64_t gen = s.Generation();
+  s.SetSpokeProcessing(SpokeProcessing::kFill);
+  CHECK(s.Generation() == gen);
+  s.SetSpokeProcessing(SpokeProcessing::kClean);
+  std::vector<uint8_t> disc;
+  CHECK(s.CopyDisc(disc) == 0);
+}
+
 }  // TEST_SUITE("RadarState")

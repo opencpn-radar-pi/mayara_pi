@@ -50,6 +50,16 @@ struct LegendLayout {
   int history_start = -1;    // trail ramp is [history_start, legend size)
 };
 
+// How to draw a radar that reports more angles than it sends spokes for, e.g. a
+// Furuno DRS4D-NXT: 8192 angles, but under 900 spokes a revolution. The values
+// are those of the server's `spokeProcessing` control, which picks the method.
+enum class SpokeProcessing {
+  kClean = 0,   // only the angles received; skipped ones stay as they were
+  kFill = 1,    // repeat each spoke back over the angles skipped before it
+  kReduce = 2,  // as many rows as the radar really sends spokes
+  kSmooth = 3,  // kReduce, plus strengthening solid echoes and dropping specks
+};
+
 class RadarState {
  public:
   // Set geometry + legend (byte value -> colour). Clears the raster and
@@ -60,6 +70,15 @@ class RadarState {
   // one legend-index byte per range cell.
   void WriteSpoke(uint32_t angle, const uint8_t* data, size_t len,
                   uint32_t range_meters);
+
+  // Does this radar skip angles? If not, a missing angle is a lost spoke, and
+  // keeping the last sweep there beats painting a neighbour across it.
+  void SetSparseSpokes(bool sparse);
+  // A real change erases the picture: the rows no longer mean the same.
+  void SetSpokeProcessing(SpokeProcessing mode);
+  // Rows the circle is divided into: the reported spokes, or fewer once
+  // kReduce/kSmooth have counted what the radar really sends.
+  int RowCount() const;
 
   // Copy the current radar disc (fixed square, bow-up, straight RGBA) into dst
   // (sized DiscSize()^2 * 4). Rebuilds it only if spokes changed. Returns the
@@ -127,12 +146,27 @@ class RadarState {
  private:
   void BuildLut();      // fills lut_ for disc_size_ (trig, once per Configure)
   void EnsureDisc();    // rebuilds disc_ if generation changed (LUT walk)
+  int RowOf(uint32_t angle) const;
+  void CountSpoke(uint32_t angle);  // counts spokes per revolution
+  void SetRows(int rows);           // re-divides the circle, keeps the picture
+  void WriteRow(int row, const uint8_t* data, size_t len);
+  void SmoothRow(int row);          // filters a row just written
+  void ResetSweep();                // forget where the sweep was
 
   mutable std::mutex m_;
   int spokes_ = 0;
   int maxlen_ = 0;
-  std::vector<uint8_t> raster_;      // spokes_ * maxlen_ legend indices
-  std::vector<uint16_t> spoke_len_;  // valid cells per spoke
+  int rows_ = 0;                     // rows in raster_, at most spokes_
+  std::vector<uint8_t> raster_;      // rows_ * maxlen_ legend indices
+  std::vector<uint16_t> spoke_len_;  // valid cells per row
+  SpokeProcessing processing_ = SpokeProcessing::kClean;
+  bool sparse_ = false;
+  int64_t last_angle_ = -1;   // last spoke drawn, -1 after a range change
+  int sweeps_ = 0;            // revolutions since the picture was last erased
+  int64_t count_angle_ = -1;  // last spoke counted
+  int count_ = 0;             // distinct angles so far this revolution
+  int last_count_ = 0;        // and in the revolution before; 0 = none yet
+  bool count_whole_ = false;  // counting started at the start of a revolution
   std::vector<Rgba> legend_;      // in use: the server's, or re-coloured
   std::vector<Rgba> legend_src_;  // exactly as the server sent it
   LegendLayout layout_;
@@ -155,7 +189,7 @@ class RadarState {
 
   // Cartesian render cache.
   int disc_size_ = 0;
-  std::vector<uint32_t> lut_;   // disc_size_^2: (spoke<<16)|rnorm16, ~0u=outside
+  std::vector<uint32_t> lut_;   // disc_size_^2: (row<<16)|rnorm16, ~0u=outside
   std::vector<uint8_t> disc_;   // disc_size_^2 * 4 RGBA, bow-up, straight alpha
   uint64_t disc_gen_ = ~0ull;   // generation the disc was last built for
 };

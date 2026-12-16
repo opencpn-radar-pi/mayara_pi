@@ -803,6 +803,17 @@ MayaraClient::Attempt MayaraClient::DiscoverAndConnect() {
   return Attempt::kConnected;
 }
 
+// Store a control value, and act on the one that says how to draw the spokes.
+static void ApplyControlValue(Radar* radar, const std::string& id,
+                              const ControlValue& v) {
+  radar->controls.SetValue(id, v);
+  if (id != "spokeProcessing" || !v.has_value) return;
+  const int mode = static_cast<int>(v.value);
+  radar->state.SetSpokeProcessing(mode >= 0 && mode <= 3
+                                      ? static_cast<SpokeProcessing>(mode)
+                                      : SpokeProcessing::kClean);
+}
+
 bool MayaraClient::FetchCapabilities(Radar* radar) {
   ix::HttpClient http(/*async=*/false);
   auto args = http.createRequest();
@@ -858,6 +869,11 @@ bool MayaraClient::FetchCapabilities(Radar* radar) {
         legend.push_back(c);
       }
     radar->state.Configure(spokes, maxlen, std::move(legend));
+    const bool sparse = j.value("hasSparseSpokes", false);
+    radar->state.SetSparseSpokes(sparse);
+    // The spokeProcessing control says how to draw such a radar. Until its
+    // value is in, or if there is none, fill the gaps rather than show them.
+    if (sparse) radar->state.SetSpokeProcessing(SpokeProcessing::kFill);
     if (j.contains("legend") && j["legend"].is_object()) {
       const auto& lg = j["legend"];
       radar->state.SetLegendBands(lg.value("lowReturn", 0),
@@ -919,7 +935,7 @@ void MayaraClient::FetchControlValues(Radar* radar) {
     auto j = json::parse(resp->body);
     if (j.is_object())
       for (auto it = j.begin(); it != j.end(); ++it)
-        radar->controls.SetValue(it.key(), ParseControlValue(it.value()));
+        ApplyControlValue(radar, it.key(), ParseControlValue(it.value()));
   } catch (const std::exception& e) {
     JsonError("controls", e.what());
   }
@@ -1107,7 +1123,7 @@ void MayaraClient::ConnectControlStream() {
                 r->controls.UpdateDef(ParseControlDef(ctrl, value));
               } else {
                 ControlValue cv = ParseControlValue(value);
-                r->controls.SetValue(ctrl, cv);
+                ApplyControlValue(r.get(), ctrl, cv);
                 // Leaving Transmit (power < 2): erase the stale picture.
                 if (ctrl == "power" && cv.has_value && cv.value < 2.0)
                   r->state.Clear();
