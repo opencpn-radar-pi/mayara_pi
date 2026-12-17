@@ -180,6 +180,8 @@ set(SRCS
     src/ControlsPanel.cpp
     src/RadarControls.cpp
     src/ThemedControls.cpp
+    src/AngleField.cpp
+    src/AngleScale.cpp
     src/ServerText.cpp
 )
 
@@ -194,6 +196,8 @@ set(HDRS
     include/MayaraServer.h
     include/RadarDisplayPanel.h
     include/ControlsPanel.h
+    include/AngleField.h
+    include/AngleScale.h
     include/ServerText.h
 )
 
