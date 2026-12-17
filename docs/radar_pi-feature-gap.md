@@ -333,6 +333,27 @@ renderer. If it does turn out to be too slow there, the cheaper fix comes first:
 `EnsureDisc()` rebuilds the whole cached disc (1024²) on every generation change
 even when the window sampling it is 420×503, which is most of the 1.6 ms.
 
+## Radars that skip angles
+
+A Furuno DRS4D-NXT reports 8192 angles but sends about 880 spokes a revolution,
+at uneven steps of 4 to 14 angles (measured on a recording). Drawing only the
+angles received left gaps that showed as moiré (#147). `RadarState` now follows
+the server's *Spoke Processing* control, with the same four methods as mayara's
+web GUI: Clean, Fill, Reduce (the server's default for Furuno) and Smooth.
+
+Two of them differ from the web GUI of mayara-server 3.18.0. The same changes
+are proposed there in MarineYachtRadar/mayara-server#987 and #988:
+
+- **Reduce** also fills the rows passed over. With uneven steps 4 to 10% of them
+  got no spoke in a given revolution, and kept an old echo. It draws in Fill
+  fashion while it counts, rather than showing nothing.
+- **Smooth** works on the reduced rows. On the reported angles most neighbours
+  are empty, so there is nothing to smooth with. Doppler and trail colours stay
+  as they are.
+
+Smoothing between the spokes of a low-resolution radar is something else, and
+still open (#142).
+
 ## Not gaps, despite appearances
 
 - **Brand receivers and hardware controls** — mayara-server's job. The

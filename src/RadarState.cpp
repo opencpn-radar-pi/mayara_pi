@@ -7,11 +7,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace {
 constexpr uint32_t kOutside = 0xFFFFFFFFu;
 constexpr int kDiscSize = 1024;  // cartesian cache edge (radius 512)
+// A step of this part of a revolution or more is not a radar skipping angles
+// but a lost sector, a step back or a restart: one spoke must not cover it.
+constexpr int kMaxGapDivisor = 32;
 }  // namespace
 
 void RadarState::Configure(int spokes_per_rev, int max_spoke_len,
@@ -22,8 +26,14 @@ void RadarState::Configure(int spokes_per_rev, int max_spoke_len,
   legend_src_ = std::move(legend);
   legend_ = legend_src_;
   RebuildLegend();
-  raster_.assign(static_cast<size_t>(spokes_) * maxlen_, 0);
-  spoke_len_.assign(spokes_, 0);
+  rows_ = spokes_;
+  raster_.assign(static_cast<size_t>(rows_) * maxlen_, 0);
+  spoke_len_.assign(rows_, 0);
+  ResetSweep();
+  count_angle_ = -1;
+  last_count_ = 0;
+  count_whole_ = false;
+  counted_ = false;
   range_ = 0;
   has_data_ = false;
   ++generation_;
@@ -42,7 +52,7 @@ void RadarState::BuildLut() {
   lut_.assign(static_cast<size_t>(disc_size_) * disc_size_, kOutside);
   const double c = disc_size_ / 2.0;
   const double radius = disc_size_ / 2.0 - 1.0;
-  const double spokes_per_2pi = spokes_ / (2.0 * M_PI);
+  const double rows_per_2pi = rows_ / (2.0 * M_PI);
   for (int y = 0; y < disc_size_; ++y) {
     const double dy = y - c;
     for (int x = 0; x < disc_size_; ++x) {
@@ -51,12 +61,12 @@ void RadarState::BuildLut() {
       if (dist > radius) continue;
       double a = std::atan2(dx, -dy);  // bow up, clockwise
       if (a < 0) a += 2.0 * M_PI;
-      int spoke = static_cast<int>(a * spokes_per_2pi);
-      if (spoke >= spokes_) spoke -= spokes_;
+      int row = static_cast<int>(a * rows_per_2pi);
+      if (row >= rows_) row -= rows_;
       const uint32_t rnorm =
           static_cast<uint32_t>(dist / radius * 65535.0) & 0xFFFF;
       lut_[static_cast<size_t>(y) * disc_size_ + x] =
-          (static_cast<uint32_t>(spoke) << 16) | rnorm;
+          (static_cast<uint32_t>(row) << 16) | rnorm;
     }
   }
 }
@@ -72,16 +82,186 @@ void RadarState::WriteSpoke(uint32_t angle, const uint8_t* data, size_t len,
   // so drop them and let the new sweep repopulate.
   if (has_data_ && range_meters != range_) {
     std::fill(spoke_len_.begin(), spoke_len_.end(), 0);
+    ResetSweep();
   }
 
-  uint8_t* row = &raster_[static_cast<size_t>(angle) * maxlen_];
-  std::memcpy(row, data, len);
-  if (len < static_cast<size_t>(maxlen_))
-    std::memset(row + len, 0, maxlen_ - len);
-  spoke_len_[angle] = static_cast<uint16_t>(len);
+  if (last_angle_ >= 0 && angle + spokes_ / 2 < last_angle_) ++sweeps_;
+  const bool reduce = sparse_ && (processing_ == SpokeProcessing::kReduce ||
+                                  processing_ == SpokeProcessing::kSmooth);
+  if (reduce) CountSpoke(angle);  // may change rows_, so before RowOf()
+
+  const int row = RowOf(angle);
+  int first = row;
+  // Repeat this spoke over the angles the radar skipped to get here. Reduced
+  // rows need it too: the steps are uneven (4 to 14 angles on a DRS4D-NXT), so
+  // even with one row per spoke some rows are passed over each revolution.
+  if (sparse_ && processing_ != SpokeProcessing::kClean && last_angle_ >= 0) {
+    const int64_t step = (angle + spokes_ - last_angle_) % spokes_;
+    const int last = RowOf(static_cast<uint32_t>(last_angle_));
+    if (step > 1 && step * kMaxGapDivisor < spokes_ && last != row)
+      first = (last + 1) % rows_;
+  }
+  const int n = (row - first + rows_) % rows_ + 1;
+  for (int i = 0; i < n; ++i) WriteRow((first + i) % rows_, data, len);
+  // Drawn as it arrives while there are no neighbours to judge an echo by: in
+  // the first sweep, and until the spokes are counted, as neighbouring rows
+  // are then mostly copies of one spoke and every echo would look solid.
+  if (processing_ == SpokeProcessing::kSmooth && sweeps_ > 0 &&
+      (counted_ || !sparse_))
+    for (int i = 0; i < n; ++i) SmoothRow((first + i) % rows_, data);
+  last_angle_ = angle;
   range_ = range_meters;
   has_data_ = true;
   ++generation_;
+}
+
+int RadarState::RowOf(uint32_t angle) const {
+  return static_cast<int>(static_cast<int64_t>(angle) * rows_ / spokes_);
+}
+
+void RadarState::WriteRow(int row, const uint8_t* data, size_t len) {
+  uint8_t* cells = &raster_[static_cast<size_t>(row) * maxlen_];
+  std::memcpy(cells, data, len);
+  if (len < static_cast<size_t>(maxlen_))
+    std::memset(cells + len, 0, maxlen_ - len);
+  spoke_len_[row] = static_cast<uint16_t>(len);
+}
+
+void RadarState::ResetSweep() {
+  last_angle_ = -1;
+  sweeps_ = 0;
+}
+
+// Count the distinct angles in each revolution (some radars send an angle
+// twice), and re-divide the circle when two revolutions in a row agree that the
+// rows are more than 10% off. One revolution proves nothing: it may have lost
+// spokes. The count is watched for good, as it can change with the range.
+void RadarState::CountSpoke(uint32_t angle) {
+  if (count_angle_ >= 0 && angle + spokes_ / 2 < count_angle_) {
+    if (count_whole_) {
+      const bool agree =
+          last_count_ > 0 && std::abs(count_ - last_count_) * 20 <= count_;
+      const int rows = std::min(std::max(count_, last_count_), spokes_);
+      if (agree && std::abs(rows - rows_) * 10 > rows_) SetRows(rows);
+      // With far fewer spokes than rows, many rows are copies of a neighbour.
+      counted_ = (rows_ - count_) * 10 <= rows_;
+      last_count_ = count_;
+    }
+    count_whole_ = true;
+    count_ = 0;
+  }
+  if (angle != count_angle_) ++count_;
+  count_angle_ = angle;
+}
+
+void RadarState::SetRows(int rows) {
+  if (rows <= 0 || rows == rows_) return;
+  std::vector<uint8_t> raster(static_cast<size_t>(rows) * maxlen_);
+  std::vector<uint16_t> lens(rows);
+  for (int r = 0; r < rows; ++r) {
+    const int from =
+        static_cast<int>((2 * static_cast<int64_t>(r) + 1) * rows_ / (2 * rows));
+    std::memcpy(&raster[static_cast<size_t>(r) * maxlen_],
+                &raster_[static_cast<size_t>(from) * maxlen_], maxlen_);
+    lens[r] = spoke_len_[from];
+  }
+  raster_.swap(raster);
+  spoke_len_.swap(lens);
+  rows_ = rows;
+  BuildLut();
+}
+
+// The web GUI's Smooth filter: strengthen an echo its neighbours share, weaken
+// or drop one that stands alone. It looks at neighbouring rows, which is only
+// meaningful once every row holds a spoke, hence on top of the reduced rows.
+// Only echo strengths are changed: Doppler and trail indices are categories.
+// Judges the data received, not what is in the row: when one spoke covers
+// several rows, filtering the row before has already strengthened this one.
+void RadarState::SmoothRow(int row, const uint8_t* data) {
+  const int special = layout_.pixel_colors;  // first index that is no strength
+  const int medium = band_medium_, strong = band_strong_;
+  if (special <= 1 || medium <= 0 || strong <= medium || rows_ < 9) return;
+
+  uint8_t* cells[9];  // rows -4..+4, cells[4] being this one
+  for (int d = -4; d <= 4; ++d) {
+    const int r = (row + d + rows_) % rows_;
+    cells[d + 4] = &raster_[static_cast<size_t>(r) * maxlen_];
+    // Erasing only marks a row empty; its old echoes must not count here.
+    if (spoke_len_[r] == 0) std::memset(cells[d + 4], 0, maxlen_);
+  }
+  // A moving target is a solid echo; the trail one left behind is not.
+  auto strength = [&](uint8_t v) -> int {
+    if (v < special) return v;
+    return layout_.history_start > 0 && v >= layout_.history_start ? 0
+                                                                   : strong;
+  };
+  auto scale = [&](int v, int percent) {
+    return static_cast<uint8_t>(std::min(special - 1, v * percent / 100));
+  };
+
+  for (int i = 0; i < spoke_len_[row]; ++i) {
+    const int v = data[i];
+    if (v <= 1 || v >= special) continue;
+    int wide_sum = 0, wide_max = 0, narrow_sum = 0, narrow_max = 0;
+    for (int n = 0; n < 9; ++n) {
+      if (n == 4) continue;
+      const int s = strength(cells[n][i]);
+      wide_sum += s;
+      wide_max = std::max(wide_max, s);
+      if (n >= 2 && n <= 6) {
+        narrow_sum += s;
+        narrow_max = std::max(narrow_max, s);
+      }
+    }
+
+    uint8_t& out = cells[4][i];
+    out = static_cast<uint8_t>(v);
+    if (v > strong) {
+      if (wide_sum > 3 * strong) {  // part of something solid
+        out = scale(v, 135);
+        for (int n : {2, 3, 5, 6}) {
+          const int s = cells[n][i];
+          if (s > medium && s < special)
+            cells[n][i] = scale(s, n == 3 || n == 5 ? 115 : 110);
+        }
+      } else {
+        out = scale(v, wide_max > medium ? 120 : 80);
+      }
+    } else if (v > medium) {
+      if (narrow_sum > 3 * medium)
+        out = scale(v, 120);
+      else if (narrow_max <= 2 * medium)
+        out = scale(v, 40);
+    } else if (narrow_sum <= 3 * medium) {
+      out = narrow_max > strong ? scale(v, 50) : 0;
+    }
+  }
+}
+
+void RadarState::SetSparseSpokes(bool sparse) {
+  std::lock_guard<std::mutex> lock(m_);
+  sparse_ = sparse;
+}
+
+void RadarState::SetSpokeProcessing(SpokeProcessing mode) {
+  std::lock_guard<std::mutex> lock(m_);
+  // The server repeats control values, so an unchanged one must cost nothing.
+  if (mode == processing_) return;
+  processing_ = mode;
+  std::fill(spoke_len_.begin(), spoke_len_.end(), 0);
+  SetRows(spokes_);
+  ResetSweep();
+  count_angle_ = -1;
+  last_count_ = 0;
+  count_whole_ = false;
+  counted_ = false;
+  has_data_ = false;
+  ++generation_;
+}
+
+int RadarState::RowCount() const {
+  std::lock_guard<std::mutex> lock(m_);
+  return rows_;
 }
 
 // Rebuild the cartesian disc from the polar raster via the LUT. No trig; only
@@ -102,9 +282,9 @@ void RadarState::EnsureDisc() {
       d[3] = 0;
       continue;
     }
-    const int spoke = static_cast<int>(e >> 16);
+    const int row = static_cast<int>(e >> 16);
     const uint32_t rnorm = e & 0xFFFF;
-    const int len = spoke_len_[spoke];
+    const int len = spoke_len_[row];
     if (len <= 0) {
       d[3] = 0;
       continue;
@@ -114,7 +294,7 @@ void RadarState::EnsureDisc() {
       d[3] = 0;
       continue;
     }
-    const uint8_t idx = raster_[static_cast<size_t>(spoke) * maxlen_ + cell];
+    const uint8_t idx = raster_[static_cast<size_t>(row) * maxlen_ + cell];
     if (idx == 0 || idx >= legend_n) {
       d[3] = 0;
       continue;
@@ -277,6 +457,7 @@ int RadarState::Threshold() const {
 void RadarState::Clear() {
   std::lock_guard<std::mutex> lock(m_);
   std::fill(spoke_len_.begin(), spoke_len_.end(), 0);
+  ResetSweep();
   has_data_ = false;
   ++generation_;  // forces disc/PPI to rebuild empty
 }
