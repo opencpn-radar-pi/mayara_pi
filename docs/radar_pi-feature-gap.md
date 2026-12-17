@@ -343,6 +343,11 @@ even when the window sampling it is 420×503, which is most of the 1.6 ms.
   render.
 - **Timed idle/run, antenna offsets, no-transmit zones** — present as server
   controls (`TimedIdle`, `AntennaForward`, …), surfaced automatically.
+  Every angle among them (guard zone and no-transmit sector bounds, the
+  bearing alignment) is shown and entered in degrees, though the server keeps
+  radians: a tap on one opens a tall vertical slider over the control's own
+  range and step, sized for a touch screen, with - / + for single steps and
+  typed digits still accepted.
 - **wxDC (non-GL) overlay** — was listed here as "not a gap" because radar_pi's
   own `RenderOverlay` is a no-op that only flips a GL flag. That was wrong for
   us: with OpenCPN's hardware acceleration off, our overlay simply vanished
