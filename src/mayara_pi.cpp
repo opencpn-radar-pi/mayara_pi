@@ -22,6 +22,8 @@
 #include <wx/fileconf.h>
 #include <wx/frame.h>
 #include <wx/graphics.h>
+
+#include "GuardZone.h"
 #include <wx/hyperlink.h>
 #include <wx/process.h>
 #include <wx/radiobox.h>
@@ -3574,6 +3576,7 @@ std::vector<mayara_pi::OverlayItem> mayara_pi::OverlayItems(int canvasIndex) {
 // used GL: it is a wxPanel blitting a CPU-rendered bitmap) carried on. Same
 // geometry as the GL path, same cached disc, drawn through wxGraphicsContext
 // because a plain wxDC has no alpha.
+#if wxUSE_GRAPHICS_CONTEXT
 bool mayara_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* vp,
                                          int canvasIndex, int priority) {
   if (!OverlayOn(canvasIndex) || !m_client || !vp || !vp->bValid) return false;
@@ -3712,21 +3715,15 @@ void mayara_pi::DrawZonesOverlayDC(wxGraphicsContext* gc, int index,
   const double base = (heading + vp->rotation * 180.0 / M_PI) * M_PI / 180.0 -
                       M_PI / 2.0;
 
-  const wxColour fill[2] = {wxColour(144, 238, 144, 64),
-                            wxColour(173, 216, 230, 64)};
-  const wxColour line[2] = {wxColour(0, 128, 0, 153), wxColour(0, 0, 255, 153)};
-  const char* ids[2] = {"guardZone1", "guardZone2"};
-
   for (int z = 0; z < 2; ++z) {
-    const ControlValue v = ctrl->Value(ids[z]);
-    if (!v.has_enabled || !v.enabled) continue;
-    if (v.endDistance <= v.startDistance) continue;
-    const double r_in = v.startDistance * ppm, r_out = v.endDistance * ppm;
-    if (r_out < 2) continue;
-    double a0 = base + v.value, a1 = base + v.endValue;
-    const bool whole = std::fabs(v.endValue - v.value) < 0.001;
-    if (whole) a1 = a0 + 2.0 * M_PI;
-    if (a1 < a0) a1 += 2.0 * M_PI;
+    ZoneRing ring;
+    if (!GuardZoneRing(ctrl->Value(kGuardZoneIds[z]), base, ppm, &ring))
+      continue;
+    const double r_in = ring.r_in, r_out = ring.r_out;
+    const double a0 = ring.a0, a1 = ring.a1;
+    const bool whole = ring.whole;
+    const Rgba& f = kGuardZoneStyles[z].fill;
+    const Rgba& l = kGuardZoneStyles[z].stroke;
 
     wxGraphicsPath path = gc->CreatePath();
     if (whole) {
@@ -3744,12 +3741,20 @@ void mayara_pi::DrawZonesOverlayDC(wxGraphicsContext* gc, int index,
       path.AddArc(centre.x, centre.y, r_in, a1, a0, false);
       path.CloseSubpath();
     }
-    gc->SetBrush(wxBrush(fill[z]));
-    gc->SetPen(wxPen(line[z], 1));
+    gc->SetBrush(wxBrush(wxColour(f.r, f.g, f.b, f.a)));
+    gc->SetPen(wxPen(wxColour(l.r, l.g, l.b, l.a), 1));
     gc->FillPath(path, wxODDEVEN_RULE);
     gc->StrokePath(path);
   }
 }
+
+#else
+// A wx without graphics contexts (OpenCPN on Android, wxQt) has no alpha on
+// a plain wxDC. Such builds always draw the chart through OpenGL anyway.
+bool mayara_pi::RenderOverlayMultiCanvas(wxDC&, PlugIn_ViewPort*, int, int) {
+  return false;
+}
+#endif  // wxUSE_GRAPHICS_CONTEXT
 
 bool mayara_pi::RenderGLOverlayMultiCanvas(wxGLContext* pcontext,
                                            PlugIn_ViewPort* vp, int canvasIndex,
@@ -3914,24 +3919,17 @@ void mayara_pi::DrawZonesOverlay(int index, PlugIn_ViewPort* vp) {
   const double base = (heading + vp->rotation * 180.0 / M_PI) * M_PI / 180.0 -
                       M_PI / 2.0;
 
-  const float fill[2][4] = {{144 / 255.f, 238 / 255.f, 144 / 255.f, 0.25f},
-                            {173 / 255.f, 216 / 255.f, 230 / 255.f, 0.25f}};
-  const float line[2][4] = {{0.0f, 128 / 255.f, 0.0f, 0.6f},
-                            {0.0f, 0.0f, 1.0f, 0.6f}};
-  const char* ids[2] = {"guardZone1", "guardZone2"};
-
   for (int z = 0; z < 2; ++z) {
-    const ControlValue v = ctrl->Value(ids[z]);
-    if (!v.has_enabled || !v.enabled) continue;
-    if (v.endDistance <= v.startDistance) continue;
-    const double r_in = v.startDistance * ppm, r_out = v.endDistance * ppm;
-    if (r_out < 2) continue;
-    double a0 = base + v.value, a1 = base + v.endValue;
-    if (std::fabs(v.endValue - v.value) < 0.001) a1 = a0 + 2.0 * M_PI;
-    if (a1 < a0) a1 += 2.0 * M_PI;
+    ZoneRing ring;
+    if (!GuardZoneRing(ctrl->Value(kGuardZoneIds[z]), base, ppm, &ring))
+      continue;
+    const double r_in = ring.r_in, r_out = ring.r_out;
+    const double a0 = ring.a0, a1 = ring.a1;
+    const Rgba& f = kGuardZoneStyles[z].fill;
+    const Rgba& l = kGuardZoneStyles[z].stroke;
     const int seg = std::max(8, static_cast<int>((a1 - a0) * 24));
 
-    glColor4fv(fill[z]);
+    glColor4ub(f.r, f.g, f.b, f.a);
     glBegin(GL_TRIANGLE_STRIP);
     for (int i = 0; i <= seg; ++i) {
       const double a = a0 + (a1 - a0) * i / seg;
@@ -3941,7 +3939,7 @@ void mayara_pi::DrawZonesOverlay(int index, PlugIn_ViewPort* vp) {
     }
     glEnd();
 
-    glColor4fv(line[z]);
+    glColor4ub(l.r, l.g, l.b, l.a);
     glLineWidth(1.0f);
     for (double r : {r_in, r_out}) {
       glBegin(GL_LINE_STRIP);

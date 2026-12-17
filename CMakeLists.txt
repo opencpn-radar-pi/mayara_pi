@@ -172,6 +172,8 @@ set(SRCS
     src/MayaraProtocol.cpp
     src/RadarPalette.cpp
     src/RadarState.cpp
+    src/Raster.cpp
+    src/GuardZone.cpp
     src/RadarMessage.cpp
     src/MayaraDiscovery.cpp
     src/LocalServerHttp.cpp

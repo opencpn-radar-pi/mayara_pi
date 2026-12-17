@@ -19,6 +19,7 @@
 #include <wx/image.h>
 
 #include "MayaraClient.h"
+#include "GuardZone.h"
 #include "RadarControls.h"
 #include "RadarState.h"
 #include "ServerText.h"
@@ -191,14 +192,20 @@ void RadarDisplayPanel::OnPaint(wxPaintEvent&) {
       (g.report_m > 0 && spoke_m > 0) ? spoke_m / g.report_m : 1.0;
   const double zoom = base_zoom * g.zoom;
 
-  if (state) {
+  // Zones, handles and VRM/EBL are blended into the picture itself, so they
+  // need no wxGraphicsContext and look the same on every platform.
+  const double geo =
+      g.report_m > 0 ? g.zoom / g.report_m * g.radius : 0.0;
+  raster::Ops shapes = ShapeLayer(g, geo);
+
+  if (state || !shapes.empty()) {
     const int rw = std::max(16, sz.x - m_obscured_right), rh = sz.y;
     // The picture only changes when the radar sends spokes or the operator
     // moves the view, but the timer repaints regardless -- on a still boat at
     // 10 Hz with a 2 s rotation that is nineteen frames in twenty rasterising
     // the same image. Rasterise on a change, blit the rest of the time.
     PpiCacheKey key;
-    key.generation = state->Generation();
+    key.generation = state ? state->Generation() : 0;
     key.w = rw;
     key.h = rh;
     key.zoom = zoom;
@@ -206,12 +213,17 @@ void RadarDisplayPanel::OnPaint(wxPaintEvent&) {
     key.off_x = g.offset.x;  // int in a wxPoint, double here
     key.off_y = g.offset.y;
     key.intensity = m_theme.radar_intensity;
-    key.threshold = state->Threshold();
+    key.threshold = state ? state->Threshold() : -1;
+    key.shapes = std::move(shapes);
     if (!m_picture.IsOk() || !(key == m_picture_key)) {
       const int64_t t0 = NowUs();
       std::vector<uint8_t> rgb(static_cast<size_t>(rw) * rh * 3);
-      if (state->RenderPPI(rgb.data(), rw, rh, zoom, g.raster_rot, g.offset.x,
-                           g.offset.y)) {
+      const bool echoes =
+          state && state->RenderPPI(rgb.data(), rw, rh, zoom, g.raster_rot,
+                                    g.offset.x, g.offset.y);
+      if (echoes || !key.shapes.empty()) {
+        if (!echoes) std::fill(rgb.begin(), rgb.end(), 0);
+        raster::Draw(raster::Surface{rgb.data(), rw, rh, 3}, key.shapes);
         const int64_t t1 = NowUs();
         // wxImage copies here (the `true` is static_data: it does not take
         // ownership), and wxBitmap converts again -- both are part of the cost
@@ -253,6 +265,7 @@ void RadarDisplayPanel::OnPaint(wxPaintEvent&) {
   // Draw them through a graphics context so both platforms agree. The layers
   // above make their own where they need it.
   {
+#if wxUSE_GRAPHICS_CONTEXT
     std::unique_ptr<wxGraphicsContext> gc(
         wxGraphicsContext::CreateFromUnknownDC(dc));
     if (gc) {
@@ -264,6 +277,9 @@ void RadarDisplayPanel::OnPaint(wxPaintEvent&) {
     } else {
       DrawLozenges(dc, sz);
     }
+#else
+    DrawLozenges(dc, sz);  // e.g. wxQt on Android: no graphics context at all
+#endif
   }
 
   if (m_client && m_client->ApiVersionMismatch()) {
@@ -863,15 +879,15 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
     }
   }
 
-  // Guard zones sit under the targets: they are context, not contacts.
-  if (m_layers.guard_zones && geo > 0) DrawGuardZones(dc, g, geo);
-
+  // Guard zones and the handles of the zone being edited are in the picture
+  // already (ShapeLayer); remember where the handles went, for hit testing.
   // The zone being edited is drawn from the uncommitted values, so a drag or a
   // typed number shows immediately rather than after a round trip.
   m_zone_pts_valid = false;
   if (geo > 0 && m_zone_get) {
     const ZoneEdit z = m_zone_get();
-    if (z.active && z.radar_index == m_index) DrawZoneHandles(dc, g, geo, z);
+    if (z.active && z.radar_index == m_index)
+      m_zone_pts_valid = ZoneHandlePoints(g, geo, z, m_zone_pts);
   }
 
   // Compass ring: bearing ticks every 10 deg, major ticks + labels every 30.
@@ -1114,8 +1130,8 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
   dc.DrawLine(c.x, c.y - 7, c.x, c.y - 5);
   dc.DrawLine(c.x, c.y + 5, c.x, c.y + 7);
 
-  // EBL/VRM and the cursor readout go on top of everything geographic.
-  if (geo > 0) DrawVrmEbl(dc, g, geo);
+  // The EBL/VRM readouts and the cursor go on top of everything geographic.
+  if (geo > 0) DrawVrmEblText(dc, g, geo);
   // The chart's pointer needs a heading to be placed, like any true-referenced
   // layer; the picture's own pointer does not, and wins the readout chip --
   // when it is actually drawing one, which takes a pointer over the picture
@@ -1152,85 +1168,6 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
 // Guard zones as the server reports them: bow-relative angles in radians and
 // distances in metres (see mayara-server config::GuardZone). Bow-relative means
 // they rotate with the boat, so each edge is drawn at heading + zone angle.
-void RadarDisplayPanel::DrawGuardZones(wxDC& dc, const PpiGeometry& g,
-                                       double geo) {
-  RadarControls* ctrl = m_client ? m_client->ControlsAt(m_index) : nullptr;
-  if (!ctrl) return;
-
-  // Styling copied from the mayara web GUI (web/gui/ppi.js #drawGuardZone): a
-  // hairline stroke over a barely-there fill, green for zone 1 and blue for
-  // zone 2. It reads as a tint over the picture rather than something drawn on
-  // top of it, which is the point -- a guard zone is context, and the echoes
-  // underneath are what you are actually looking at.
-  //
-  // That needs real translucency, which plain wxDC cannot do portably (hence
-  // the hatching this replaces), so the zones go through a graphics context.
-  struct Style {
-    const char* id;
-    wxColour fill;    // GUI: rgba(..., 0.25)
-    wxColour stroke;  // GUI: rgba(..., 0.6)
-  };
-  const Style styles[] = {
-      {"guardZone1", wxColour(144, 238, 144, 64), wxColour(0, 128, 0, 153)},
-      {"guardZone2", wxColour(173, 216, 230, 64), wxColour(0, 0, 255, 153)},
-  };
-
-  std::unique_ptr<wxGraphicsContext> gc(
-      wxGraphicsContext::CreateFromUnknownDC(dc));
-  if (!gc) return;  // no antialiased backend: better nothing than the old slab
-  gc->SetAntialiasMode(wxANTIALIAS_DEFAULT);
-
-  const ZoneEdit edit = m_zone_get ? m_zone_get() : ZoneEdit();
-  for (const Style& s : styles) {
-    ControlValue v = ctrl->Value(s.id);
-    // While a zone is being edited, draw the edit rather than the stored value
-    // -- otherwise the old shape shows through the new one.
-    const bool editing =
-        edit.active && edit.radar_index == m_index && edit.id == s.id;
-    if (editing) {
-      v.has_enabled = true;
-      v.enabled = true;
-      v.value = edit.start_rad;
-      v.endValue = edit.end_rad;
-      v.startDistance = edit.start_m;
-      v.endDistance = edit.end_m;
-    }
-    if (!v.has_enabled || !v.enabled) continue;
-    const double r_in = v.startDistance * geo, r_out = v.endDistance * geo;
-    if (v.endDistance <= v.startDistance || r_out < 2) continue;
-
-    // Zone angles are bow-relative radians. Screen angle is measured from the
-    // +x axis with y downwards, so it trails the bearing by 90 degrees -- the
-    // same "- PI/2" the GUI applies.
-    const double base =
-        (g.heading - g.up_bearing) * M_PI / 180.0 - M_PI / 2.0;
-    const double a0 = base + v.value;
-    const double a1 = base + v.endValue;
-    const double cx = g.center.x, cy = g.center.y;
-
-    wxGraphicsPath path = gc->CreatePath();
-    // Equal angles mean the whole circle, as in the GUI. Drawn as two full
-    // circles filled odd-even so the hole is a hole, not a seam.
-    const bool whole_circle = std::fabs(v.endValue - v.value) < 0.001;
-    if (whole_circle) {
-      path.AddCircle(cx, cy, r_out);
-      if (r_in > 0) path.AddCircle(cx, cy, r_in);
-    } else {
-      path.AddArc(cx, cy, r_out, a0, a1, /*clockwise=*/true);
-      if (r_in > 0)
-        path.AddArc(cx, cy, r_in, a1, a0, /*clockwise=*/false);
-      else
-        path.AddLineToPoint(cx, cy);  // a sector, not a degenerate annulus
-      path.CloseSubpath();
-    }
-
-    gc->SetBrush(gc->CreateBrush(wxBrush(s.fill)));
-    gc->FillPath(path, whole_circle ? wxODDEVEN_RULE : wxWINDING_RULE);
-    gc->SetPen(gc->CreatePen(wxPen(s.stroke, 1)));
-    gc->StrokePath(path);
-  }
-}
-
 // Handle order: 0 start angle, 1 end angle, 2 inner distance, 3 outer distance.
 // Angle handles sit mid-depth on their edge, distance handles mid-sweep on
 // their arc -- the same places the mayara GUI puts them.
@@ -1249,31 +1186,6 @@ bool RadarDisplayPanel::ZoneHandlePoints(const PpiGeometry& g, double geo,
   out[2] = PolarPoint(g.center, r_in, a_mid, g.up_bearing);
   out[3] = PolarPoint(g.center, r_out, a_mid, g.up_bearing);
   return true;
-}
-
-void RadarDisplayPanel::DrawZoneHandles(wxDC& dc, const PpiGeometry& g,
-                                        double geo, const ZoneEdit& z) {
-  wxPoint pts[4];
-  if (!ZoneHandlePoints(g, geo, z, pts)) return;
-  for (int i = 0; i < 4; ++i) m_zone_pts[i] = pts[i];
-  m_zone_pts_valid = true;
-
-  // Translucent white discs with a grey rim, as in the GUI; the one being
-  // dragged is brighter so it is obvious which value is moving.
-  std::unique_ptr<wxGraphicsContext> gc(
-      wxGraphicsContext::CreateFromUnknownDC(dc));
-  if (!gc) return;
-  gc->SetAntialiasMode(wxANTIALIAS_DEFAULT);
-  const double kR = 9.0;
-  for (int i = 0; i < 4; ++i) {
-    const unsigned char a = (i == m_zone_drag) ? 230 : 128;
-    gc->SetBrush(gc->CreateBrush(wxBrush(wxColour(255, 255, 255, a))));
-    gc->SetPen(gc->CreatePen(wxPen(wxColour(100, 100, 100, 204), 2)));
-    wxGraphicsPath path = gc->CreatePath();
-    path.AddCircle(pts[i].x, pts[i].y, kR);
-    gc->FillPath(path);
-    gc->StrokePath(path);
-  }
 }
 
 // Move the grabbed handle to the pointer. Angles follow the bearing under the
@@ -1315,83 +1227,146 @@ int RadarDisplayPanel::ZoneHandleHit(const wxPoint& p) const {
   return -1;
 }
 
-// Styled after the mayara GUI (web/gui/ppi.js #drawVrmEblMarker): a dashed
-// bearing line run out to the picture edge so it stays visible when the ring is
-// off-screen, a range ring, a filled dot where they cross, and a boxed readout
-// set out along the bearing.
-void RadarDisplayPanel::DrawVrmEbl(wxDC& dc, const PpiGeometry& g, double geo) {
-  std::unique_ptr<wxGraphicsContext> gc(
-      wxGraphicsContext::CreateFromUnknownDC(dc));
-  if (!gc) return;
-  gc->SetAntialiasMode(wxANTIALIAS_DEFAULT);
+namespace {
+Rgba ToRgba(const wxColour& c, int alpha = -1) {
+  Rgba r;
+  r.r = c.Red();
+  r.g = c.Green();
+  r.b = c.Blue();
+  r.a = static_cast<uint8_t>(alpha >= 0 ? alpha : c.Alpha());
+  return r;
+}
+}  // namespace
 
+wxFont RadarDisplayPanel::VrmEblFont() const {
+  wxFont f = GetFont();
+  f.SetPointSize(std::max(7, f.GetPointSize() - 1));
+  f.MakeBold();
+  return f;
+}
+
+// The readout is a box set out along the bearing, past the point it measures:
+// which marker, the bearing (true when we know the heading, otherwise
+// relative) and the range.
+RadarDisplayPanel::VrmReadout RadarDisplayPanel::VrmEblReadout(
+    int i, const PpiGeometry& g, double geo) const {
+  const VrmEbl& m = m_vrmebl[i];
+  VrmReadout out;
+  out.lines[0] = wxString::Format(_("VRM/EBL %d"), i + 1);
+  out.lines[1] =
+      FormatBearing(m.bearing_rad * 180.0 / M_PI, BearingReference());
+  out.lines[2] = FormatRange(m.distance_m, g.metric);
+  const wxFont f = VrmEblFont();
+  int tw = 0, th = 0;
+  for (const wxString& l : out.lines) {
+    int w1 = 0, h1 = 0;
+    GetTextExtent(l, &w1, &h1, nullptr, nullptr, &f);
+    tw = std::max(tw, w1);
+    th = h1;
+  }
+  out.padx = 6;
+  out.pady = 4;
+  out.line_h = th + 2;
+  const int bw = tw + out.padx * 2, bh = out.line_h * 3 + out.pady * 2;
+  const double brg = g.heading + m.bearing_rad * 180.0 / M_PI;
+  const double r = m.distance_m * geo;
+  // Anchored past the crossing point, then pushed clear of the bearing line
+  // so the box never sits on top of what it describes.
+  const wxPoint a = PolarPoint(g.center, r + 24, brg, g.up_bearing);
+  int bx = a.x - bw / 2, by = a.y - bh / 2;
+  bx += (a.x >= g.center.x) ? 12 : -(bw / 2 + 12);
+  by += (a.y >= g.center.y) ? 12 : -12;
+  const wxSize sz = GetClientSize();
+  bx = std::max(4, std::min(sz.x - bw - 4, bx));
+  by = std::max(4, std::min(sz.y - bh - 4, by));
+  out.box = wxRect(bx, by, bw, bh);
+  return out;
+}
+
+raster::Ops RadarDisplayPanel::ShapeLayer(const PpiGeometry& g,
+                                          double geo) const {
+  raster::Ops ops;
+  if (g.radius < 8 || geo <= 0) return ops;
+  const double cx = g.center.x, cy = g.center.y;
+
+  // Guard zones, under everything else: they are context, not contacts.
+  // While a zone is being edited, draw the edit rather than the stored value
+  // -- otherwise the old shape shows through the new one.
+  const ZoneEdit edit = m_zone_get ? m_zone_get() : ZoneEdit();
+  RadarControls* ctrl = m_client ? m_client->ControlsAt(m_index) : nullptr;
+  if (m_layers.guard_zones && ctrl) {
+    // Zone angles are bow-relative; the screen angle trails the bearing by 90
+    // degrees, as in the GUI.
+    const double bow = (g.heading - g.up_bearing) * M_PI / 180.0 - M_PI / 2.0;
+    for (int z = 0; z < 2; ++z) {
+      ControlValue v = ctrl->Value(kGuardZoneIds[z]);
+      if (edit.active && edit.radar_index == m_index &&
+          edit.id == kGuardZoneIds[z]) {
+        v.has_enabled = true;
+        v.enabled = true;
+        v.value = edit.start_rad;
+        v.endValue = edit.end_rad;
+        v.startDistance = edit.start_m;
+        v.endDistance = edit.end_m;
+      }
+      ZoneRing ring;
+      if (GuardZoneRing(v, bow, geo, &ring))
+        AddGuardZoneOps(ring, cx, cy, kGuardZoneStyles[z], &ops);
+    }
+  }
+
+  // Drag handles for the zone being edited: translucent white discs with a
+  // grey rim, as in the GUI; the one being dragged is brighter so it is
+  // obvious which value is moving.
+  wxPoint pts[4];
+  if (edit.active && edit.radar_index == m_index &&
+      ZoneHandlePoints(g, geo, edit, pts)) {
+    for (int i = 0; i < 4; ++i) {
+      const int a = (i == m_zone_drag) ? 230 : 128;
+      ops.push_back(raster::Disc(pts[i].x, pts[i].y, 9, ToRgba(*wxWHITE, a)));
+      ops.push_back(raster::Ring(pts[i].x, pts[i].y, 9, 2,
+                                 ToRgba(wxColour(100, 100, 100), 204)));
+    }
+  }
+
+  // VRM/EBL, styled after the mayara GUI (web/gui/ppi.js #drawVrmEblMarker): a
+  // dashed bearing line run out to the picture edge so it stays visible when
+  // the ring is off-screen, a range ring, a filled dot where they cross, and a
+  // boxed readout (its text is drawn over the picture, in DrawVrmEblText).
   for (int i = 0; i < kVrmEblCount; ++i) {
     const VrmEbl& m = m_vrmebl[i];
     if (!m.enabled) continue;
-    const wxColour col = kVrmEblColours[i];
+    const Rgba col = ToRgba(kVrmEblColours[i], 255);
     const double brg = g.heading + m.bearing_rad * 180.0 / M_PI;
     const double r = m.distance_m * geo;
     const double line_r = std::max(r, g.radius * 1.42);
-
-    wxPen pen(col, 2, wxPENSTYLE_SHORT_DASH);
-    gc->SetPen(gc->CreatePen(pen));
     const wxPoint e = PolarPoint(g.center, line_r, brg, g.up_bearing);
-    gc->StrokeLine(g.center.x, g.center.y, e.x, e.y);
-
-    if (r > 0 && r < g.radius * 3) {
-      gc->SetPen(gc->CreatePen(wxPen(col, 2)));
-      gc->SetBrush(*wxTRANSPARENT_BRUSH);
-      wxGraphicsPath ring = gc->CreatePath();
-      ring.AddCircle(g.center.x, g.center.y, r);
-      gc->StrokePath(ring);
-    }
-
-    // The point the marker actually measures.
+    ops.push_back(raster::Line(cx, cy, e.x, e.y, 2, col, 6, 4));
+    if (r > 0 && r < g.radius * 3) ops.push_back(raster::Ring(cx, cy, r, 2, col));
     const wxPoint p = PolarPoint(g.center, r, brg, g.up_bearing);
-    gc->SetBrush(gc->CreateBrush(wxBrush(col)));
-    gc->SetPen(gc->CreatePen(wxPen(*wxBLACK, 1)));
-    wxGraphicsPath dot = gc->CreatePath();
-    dot.AddCircle(p.x, p.y, 6);
-    gc->FillPath(dot);
-    gc->StrokePath(dot);
+    ops.push_back(raster::Disc(p.x, p.y, 6.5, ToRgba(*wxBLACK, 255)));
+    ops.push_back(raster::Disc(p.x, p.y, 5.5, col));
+    const VrmReadout ro = VrmEblReadout(i, g, geo);
+    const wxRect& b = ro.box;
+    ops.push_back(raster::Box(b.x, b.y, b.x + b.width, b.y + b.height,
+                              ToRgba(*wxBLACK, 191)));
+    ops.push_back(raster::BoxOutline(b.x + 0.5, b.y + 0.5,
+                                     b.x + b.width - 0.5, b.y + b.height - 0.5,
+                                     1, col));
+  }
+  return ops;
+}
 
-    // Readout: which marker, the bearing (true when we know the heading,
-    // otherwise relative) and the range.
-    wxFont f = GetFont();
-    f.SetPointSize(std::max(7, f.GetPointSize() - 1));
-    f.MakeBold();
-    dc.SetFont(f);
-    const wxString lines[3] = {
-        wxString::Format(_("VRM/EBL %d"), i + 1),
-        FormatBearing(m.bearing_rad * 180.0 / M_PI, BearingReference()),
-        FormatRange(m.distance_m, g.metric)};
-    wxCoord tw = 0, th = 0, w1, h1;
-    for (const wxString& l : lines) {
-      dc.GetTextExtent(l, &w1, &h1);
-      tw = std::max(tw, w1);
-      th = h1;
-    }
-    const int padx = 6, pady = 4, lh = th + 2;
-    const int bw = tw + padx * 2, bh = lh * 3 + pady * 2;
-    // Anchored past the crossing point, then pushed clear of the bearing line
-    // so the box never sits on top of what it describes.
-    const wxPoint a = PolarPoint(g.center, r + 24, brg, g.up_bearing);
-    int bx = a.x - bw / 2, by = a.y - bh / 2;
-    bx += (a.x >= g.center.x) ? 12 : -(bw / 2 + 12);
-    by += (a.y >= g.center.y) ? 12 : -12;
-    const wxSize sz = GetClientSize();
-    bx = std::max(4, std::min(sz.x - bw - 4, bx));
-    by = std::max(4, std::min(sz.y - bh - 4, by));
-
-    gc->SetBrush(gc->CreateBrush(wxBrush(wxColour(0, 0, 0, 191))));
-    gc->SetPen(gc->CreatePen(wxPen(col, 1)));
-    wxGraphicsPath box = gc->CreatePath();
-    box.AddRectangle(bx, by, bw, bh);
-    gc->FillPath(box);
-    gc->StrokePath(box);
-    dc.SetTextForeground(col);
+void RadarDisplayPanel::DrawVrmEblText(wxDC& dc, const PpiGeometry& g,
+                                       double geo) {
+  dc.SetFont(VrmEblFont());
+  for (int i = 0; i < kVrmEblCount; ++i) {
+    if (!m_vrmebl[i].enabled) continue;
+    const VrmReadout ro = VrmEblReadout(i, g, geo);
+    dc.SetTextForeground(kVrmEblColours[i]);
     for (int k = 0; k < 3; ++k)
-      dc.DrawText(lines[k], bx + padx, by + pady + k * lh);
+      dc.DrawText(ro.lines[k], ro.box.x + ro.padx,
+                  ro.box.y + ro.pady + k * ro.line_h);
   }
 }
 
