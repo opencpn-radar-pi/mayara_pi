@@ -16,6 +16,7 @@
 
 #include "MayaraTheme.h"
 #include "NavState.h"
+#include "Raster.h"
 
 class MayaraClient;
 
@@ -115,11 +116,14 @@ struct PpiCacheKey {
   double zoom = 0, rot = 0, off_x = 0, off_y = 0;
   float intensity = 0;
   int threshold = -1;
+  // The translucent shapes blended into the picture (zones, their handles,
+  // VRM/EBL), so moving one redraws it.
+  raster::Ops shapes;
   bool operator==(const PpiCacheKey& o) const {
     return generation == o.generation && w == o.w && h == o.h &&
            zoom == o.zoom && rot == o.rot && off_x == o.off_x &&
            off_y == o.off_y && intensity == o.intensity &&
-           threshold == o.threshold;
+           threshold == o.threshold && shapes == o.shapes;
   }
 };
 
@@ -238,10 +242,21 @@ class RadarDisplayPanel : public wxPanel {
   void DrawIconBar(wxDC& dc, const wxSize& sz);  // vertical hand-drawn toolbar
   // Paint the extra layers over the picture.
   void DrawLayers(wxDC& dc, const PpiGeometry& g);
-  // Guard zones as the server reports them (bow-relative radians + metres).
-  void DrawGuardZones(wxDC& dc, const PpiGeometry& g, double geo);
-  // VRM/EBL markers, styled after the mayara GUI.
-  void DrawVrmEbl(wxDC& dc, const PpiGeometry& g, double geo);
+  // The translucent, smooth-edged shapes that go into the picture itself:
+  // guard zones, the handles of the zone being edited, and the VRM/EBL lines,
+  // rings, dots and readout boxes. Drawn without a wxGraphicsContext, which
+  // not every wx build has. `geo` as in DrawLayers.
+  raster::Ops ShapeLayer(const PpiGeometry& g, double geo) const;
+  // Where VRM/EBL marker `i` puts its readout box, and what it says.
+  struct VrmReadout {
+    wxRect box;
+    wxString lines[3];
+    int padx = 0, pady = 0, line_h = 0;
+  };
+  VrmReadout VrmEblReadout(int i, const PpiGeometry& g, double geo) const;
+  wxFont VrmEblFont() const;
+  // The VRM/EBL readout text, over the boxes ShapeLayer drew.
+  void DrawVrmEblText(wxDC& dc, const PpiGeometry& g, double geo);
   // Cursor crosshair + a bearing/range readout for the pointer position.
   void DrawCursor(wxDC& dc, const PpiGeometry& g);
   // The bearing/range chip in the bottom-left corner, in `col`.
@@ -252,9 +267,6 @@ class RadarDisplayPanel : public wxPanel {
   // chip.
   void DrawChartCursor(wxDC& dc, const PpiGeometry& g, double geo,
                        bool own_chip);
-  // Drag handles for the zone being edited; mirrors the mayara GUI.
-  void DrawZoneHandles(wxDC& dc, const PpiGeometry& g, double geo,
-                       const ZoneEdit& z);
   // Screen position of each handle, in the order start/end/inner/outer.
   // Returns false when the zone cannot be placed.
   bool ZoneHandlePoints(const PpiGeometry& g, double geo, const ZoneEdit& z,

@@ -36,6 +36,8 @@ set(MAYARA_UNIT_SRCS
     ${MAYARA_ROOT}/src/RadarPalette.cpp
     ${MAYARA_ROOT}/src/RadarControls.cpp
     ${MAYARA_ROOT}/src/MayaraProtocol.cpp
+    ${MAYARA_ROOT}/src/Raster.cpp
+    ${MAYARA_ROOT}/src/GuardZone.cpp
 )
 
 set(MAYARA_TEST_SRCS
@@ -45,6 +47,7 @@ set(MAYARA_TEST_SRCS
     test_radar_palette.cpp
     test_radar_controls.cpp
     test_mayara_protocol.cpp
+    test_raster.cpp
 )
 
 add_executable(mayara_tests ${MAYARA_TEST_SRCS} ${MAYARA_UNIT_SRCS})
