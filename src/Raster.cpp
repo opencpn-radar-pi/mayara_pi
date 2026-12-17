@@ -221,10 +221,12 @@ void Draw(const Surface& s, const Op& op) {
       break;
   }
   if (!(x1 >= 0 && y1 >= 0 && x0 < s.w && y0 < s.h)) return;  // also NaN
-  const int ix0 = std::max(0, static_cast<int>(std::floor(x0)));
-  const int iy0 = std::max(0, static_cast<int>(std::floor(y0)));
-  const int ix1 = std::min(s.w - 1, static_cast<int>(std::ceil(x1)));
-  const int iy1 = std::min(s.h - 1, static_cast<int>(std::ceil(y1)));
+  // Clip in floating point first: a shape far larger than the surface (a zone
+  // millions of metres out) has bounds no int can hold.
+  const int ix0 = static_cast<int>(std::floor(std::max(x0, 0.0)));
+  const int iy0 = static_cast<int>(std::floor(std::max(y0, 0.0)));
+  const int ix1 = static_cast<int>(std::ceil(std::min(x1, s.w - 1.0)));
+  const int iy1 = static_cast<int>(std::ceil(std::min(y1, s.h - 1.0)));
   const double alpha = op.colour.a / 255.0;
   for (int y = iy0; y <= iy1; ++y) {
     uint8_t* row = s.px + (static_cast<size_t>(y) * s.w) * s.channels;

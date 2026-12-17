@@ -32,6 +32,11 @@ struct Surface {
   uint8_t* px = nullptr;
   int w = 0, h = 0;
   int channels = 3;
+  // The plugin builds as C++11, where the defaults above stop Surface{...}
+  // from being aggregate initialisation; say it out loud.
+  Surface() = default;
+  Surface(uint8_t* px_, int w_, int h_, int channels_)
+      : px(px_), w(w_), h(h_), channels(channels_) {}
 };
 
 enum class Kind : uint8_t {

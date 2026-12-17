@@ -259,3 +259,68 @@ TEST_CASE("a guard zone drawn ahead of the bow tints that sector only") {
   CHECK(c.At(20, 28)[1] == 0);  // astern: untouched
   CHECK(c.At(28, 20)[1] == 0);  // abeam: untouched
 }
+
+TEST_CASE("a guard zone with absurd angles is still placed in bounded time") {
+  ControlValue v;
+  v.has_enabled = v.enabled = true;
+  v.startDistance = 100;
+  v.endDistance = 500;
+  v.value = 0;
+  v.endValue = 1e20;  // finite, but a1 - 2*pi == a1 at this size
+  ZoneRing z;
+  REQUIRE(GuardZoneRing(v, 0, 0.1, &z));
+  CHECK(z.a1 > z.a0);
+  CHECK(z.a1 - z.a0 <= 2 * kPi + 1e-9);
+  CHECK(std::fabs(z.a0) < 2 * kPi);
+}
+
+TEST_CASE("a guard zone that is not finite is not drawn") {
+  ControlValue v;
+  v.has_enabled = v.enabled = true;
+  v.startDistance = 100;
+  v.endDistance = 500;
+  v.endValue = 1;
+  ZoneRing z;
+  const double inf = std::numeric_limits<double>::infinity();
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  ControlValue a = v;
+  a.endValue = nan;
+  CHECK_FALSE(GuardZoneRing(a, 0, 0.1, &z));
+  ControlValue b = v;
+  b.endDistance = inf;
+  CHECK_FALSE(GuardZoneRing(b, 0, 0.1, &z));
+  CHECK_FALSE(GuardZoneRing(v, inf, 0.1, &z));
+}
+
+TEST_CASE("a full-turn guard zone stays whole at every heading") {
+  ControlValue v;
+  v.has_enabled = v.enabled = true;
+  v.startDistance = 100;
+  v.endDistance = 500;
+  v.value = 0;
+  v.endValue = 2 * kPi;  // entered as 0..360 degrees
+  for (int tenth = 0; tenth < 3600; ++tenth) {
+    const double heading = tenth / 10.0;
+    const double bow = heading * kPi / 180.0 - kPi / 2;
+    ZoneRing z;
+    REQUIRE(GuardZoneRing(v, bow, 0.1, &z));
+    CHECK(z.whole);
+    CHECK(z.a1 - z.a0 == doctest::Approx(2 * kPi));
+  }
+}
+
+TEST_CASE("a zone far larger than the picture covers it without overflow") {
+  ControlValue v;
+  v.has_enabled = v.enabled = true;
+  v.startDistance = 0;
+  v.endDistance = 1e9;  // 3e9 px at 3 px/m: past what an int can hold
+  v.value = v.endValue = 0;
+  ZoneRing z;
+  REQUIRE(GuardZoneRing(v, 0, 3, &z));
+  raster::Ops ops;
+  AddGuardZoneOps(z, 20, 20, kGuardZoneStyles[0], &ops);
+  Canvas c(40, 40, 3);
+  raster::Draw(c.S(), ops);
+  CHECK(c.At(0, 0)[1] > 0);
+  CHECK(c.At(39, 39)[1] > 0);
+}
