@@ -1925,8 +1925,6 @@ void ControlsBody::AddZone(wxSizer* outer, const ControlDef& def) {
     if (m_zone_set) m_zone_set(ZoneEdit(), /*commit=*/false);  // edit is over
   };
   save->Bind(wxEVT_BUTTON, [commit](wxCommandEvent&) { commit(); });
-  for (wxTextCtrl* f : fields)
-    f->Bind(wxEVT_TEXT_ENTER, [commit](wxCommandEvent&) { commit(); });
 
   // Every keystroke, and every move of an angle's slider, feeds the shared
   // edit, so the handles on the picture follow the numbers. Nothing reaches
@@ -1943,6 +1941,11 @@ void ControlsBody::AddZone(wxSizer* outer, const ControlDef& def) {
     a->Bind(wxEVT_SLIDER, follow);
     a->Bind(wxEVT_TEXT_ENTER, follow);
   }
+  // Enter in a distance box settles the number, as closing an angle's slider
+  // does, and no more: saving there would write the zone to the radar halfway
+  // through an edit of several fields. The fields keep wxTE_PROCESS_ENTER so
+  // the key stops here instead of reaching a default button.
+  for (wxTextCtrl* f : fields) f->Bind(wxEVT_TEXT_ENTER, follow);
 
   m_updaters.push_back(
       [this, id, fields, angles, en, save, editing, focused, apply_mode]() {
