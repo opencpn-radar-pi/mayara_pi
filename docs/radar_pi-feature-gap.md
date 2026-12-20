@@ -365,9 +365,11 @@ Plugins for OpenCPN on Android compile against OpenCPN's own wxQt, which is
 still wxWidgets 3.1.0 (OCPNAndroidCommon; OpenCPN's core links the same 3.1
 libraries). `WxCompat.h` covers what that lacks -- `FromDIP` (scaled by the
 display's density), `wxDisplay(window)`, and the SVG toolbar icon, drawn with
-the rasterizer instead -- and is inert on every other platform. The local
-mayara-server is not offered there: Android has no server build, and apps may
-not start downloaded executables. The plugin needs OpenCPN 5.14 or later,
+the rasterizer instead -- and is inert on every other platform. There is no
+local mayara-server on Android: Android has no server build, and apps may not
+start downloaded executables. The code that downloads, updates and runs one
+is left out of that build altogether (`MAYARA_LOCAL_SERVER`), and Settings →
+Server shows only the network address. The plugin needs OpenCPN 5.14 or later,
 the first release with plugin API 1.21 (5.12 stops at 1.20); without it the
 plugin does not load at all. Tested in OpenCPN 5.14.2 from Google Play on an
 Android 14 emulator: wxQt there fills very large circles even with a

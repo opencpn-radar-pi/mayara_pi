@@ -215,6 +215,12 @@ if(PLUGIN_USE_SVG)
   add_definitions(-DPLUGIN_USE_SVG)
 endif()
 
+# No local mayara-server on Android (see MAYARA_LOCAL_SERVER in mayara_pi.h):
+# none of the code that downloads, updates or runs one is built there.
+if (QT_ANDROID)
+  list(REMOVE_ITEM SRCS src/MayaraServer.cpp src/LocalServerHttp.cpp)
+  list(REMOVE_ITEM HDRS include/MayaraServer.h)
+endif ()
 set(SRC ${SRCS} ${HDRS})
 
 include_directories(BEFORE ${PROJECT_SOURCE_DIR}/include)
