@@ -650,7 +650,7 @@ MayaraServerPanel::MayaraServerPanel(wxWindow* parent, MayaraServer* server,
         "and it keeps running when this computer is off.\n\n"
         "Otherwise mayara-server can be downloaded and run here, next to "
         "OpenCPN."));
-  advice->Wrap(DipOf(advice, kWrap));
+  WrapLabel(advice, kWrap);
   box->Add(advice, 0, wxALL, 8);
 
   m_status = new wxStaticText(sbox, wxID_ANY, wxEmptyString);
@@ -725,7 +725,7 @@ void MayaraServerPanel::Sync() {
   }
 
   m_status->SetLabel(status);
-  m_status->Wrap(DipOf(m_status, kWrap));
+  WrapLabel(m_status, kWrap);
   m_download->SetLabel(label);
   m_download->Show(can_download);
   m_run->Show(have);

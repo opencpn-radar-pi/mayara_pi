@@ -1224,7 +1224,7 @@ void mayara_pi::ShowAccessDialog() {
         "Ask the server for permission below, then approve the request in the "
         "Signal K web interface under Security -> Access Requests. The "
         "permission is remembered, so this is only needed once."));
-  intro->Wrap(DipOf(intro, 420));
+  WrapLabel(intro, 420);
   top->Add(intro, 0, wxALL, 12);
 
   m_access_status = new wxStaticText(dlg, wxID_ANY, wxEmptyString);
@@ -1294,7 +1294,7 @@ void mayara_pi::UpdateAccessDialog() {
   if (line == m_access_last_line) return;  // called once a second; don't churn
   m_access_last_line = line;
   m_access_status->SetLabel(line);
-  m_access_status->Wrap(DipOf(m_access_status, 420));
+  WrapLabel(m_access_status, 420);
   if (m_access_button) m_access_button->Enable(can_ask);
   m_access_dialog->Layout();
   m_access_dialog->Fit();
@@ -2216,7 +2216,7 @@ void mayara_pi::ShowSearchDialog() {
       _("Looking for a Signal K server with mayara-server on the network...\n\n"
         "If it isn't found automatically, enter the address of your Signal K "
         "server or a Mayara server below."));
-  intro->Wrap(DipOf(intro, 400));
+  WrapLabel(intro, 400);
   top->Add(intro, 0, wxALL, 12);
 
   auto* row = new wxBoxSizer(wxHORIZONTAL);
@@ -2308,7 +2308,7 @@ void mayara_pi::ShowNoRadarNotice(const std::string& server_url,
                 wxString::FromUTF8(server_url.c_str()))
           : wxString(_("No radar found by mayara -- I recommend you open the "
                        "following link to investigate why:")));
-  msg->Wrap(DipOf(msg, 400));
+  WrapLabel(msg, 400);
   top->Add(msg, 0, wxALL, 12);
   if (!url.IsEmpty()) {
     auto* link = new wxHyperlinkCtrl(dlg, wxID_ANY, url, url);
@@ -2445,7 +2445,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
         "radar or feature not yet exposed above. Run through a shell, so "
         "anyone able to change this setting can run arbitrary commands as "
         "you -- only set it yourself, on a computer you trust."));
-  ehint->Wrap(DipOf(ehint, 330));
+  WrapLabel(ehint, 330);
   lbox->Add(ehint, 0, wxTOP, 2);
   sbox->Add(lbox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 24);
 
@@ -2464,7 +2464,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       _("Blank = find it automatically (mDNS, or the Signal K server OpenCPN "
         "is set up for). Otherwise a host or host:port - :3000 for Signal K, "
         ":6502 for mayara."));
-  shint->Wrap(DipOf(shint, 330));
+  WrapLabel(shint, 330);
   nbox->Add(shint, 0);
   sbox->Add(nbox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 24);
   spage->SetSizer(sbox);
@@ -2506,7 +2506,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       _("Radars are spread evenly across the windows. One window shows all "
         "radars; more windows split them (e.g. 8 radars across 2 windows = 4 "
         "per window)."));
-  whint->Wrap(DipOf(whint, 330));
+  WrapLabel(whint, 330);
   dbox->Add(whint, 0, wxALL, 8);
 
   auto* cb_top =
@@ -2517,7 +2517,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       dpage, wxID_ANY,
       _("Floating windows only -- a docked one already sits inside OpenCPN's "
         "own window, on top of nothing else."));
-  thint->Wrap(DipOf(thint, 330));
+  WrapLabel(thint, 330);
   dbox->Add(thint, 0, wxALL, 8);
 
   // 7pt as the floor: anything below reads as unreadably small, so rather
@@ -2546,7 +2546,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
   auto* fhint = new wxStaticText(
       dpage, wxID_ANY,
       _("Applies to the radar controls (PPI window and chart menu)."));
-  fhint->Wrap(DipOf(fhint, 330));
+  WrapLabel(fhint, 330);
   dbox->Add(fhint, 0, wxALL, 8);
 
   dbox->Add(new wxStaticLine(dpage), 0, wxEXPAND | wxALL, 8);
@@ -2560,7 +2560,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       dpage, wxID_ANY,
       _("OpenCPN's own notification icon still marks a guard-zone alarm "
         "either way; this only controls the audible chime."));
-  ahint->Wrap(DipOf(ahint, 330));
+  WrapLabel(ahint, 330);
   dbox->Add(ahint, 0, wxALL, 8);
 
   dpage->SetSizer(dbox);
@@ -2583,7 +2583,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
         "drive the chart's heading and its targets appear in OpenCPN's target "
         "list alongside AIS. Leave both off if another source already "
         "provides them."));
-  fdhint->Wrap(DipOf(fdhint, 330));
+  WrapLabel(fdhint, 330);
   fdbox->Add(fdhint, 0, wxALL, 8);
   fdpage->SetSizer(fdbox);
   book->AddPage(fdpage, _("Feed OpenCPN"));
@@ -2650,7 +2650,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
         "magenta and green throughout, so a moving target can never be read "
         "as an echo. Changing a colour on a built-in copies it to a profile "
         "of your own first."));
-  chint->Wrap(DipOf(chint, 330));
+  WrapLabel(chint, 330);
   cbox->Add(chint, 0, wxALL, 8);
   cpage->SetSizer(cbox);
   book->AddPage(cpage, _("Colours"));
@@ -2877,7 +2877,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
                                    ? _("mayara-server %s, running.")
                                    : _("mayara-server %s, installed."),
                                m_server->InstalledVersion()));
-    lstatus->Wrap(DipOf(lstatus, 330));
+    WrapLabel(lstatus, 330);
     lstatus->Enable(local);
     // Offer the download when it is missing or a newer release exists.
     const bool can_get =
@@ -2903,7 +2903,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
                                           : _("Server log: %s (not written "
                                               "yet)"),
                                       logfile));
-    logpath->Wrap(DipOf(logpath, 330));
+    WrapLabel(logpath, 330);
     logpath->Enable(local);
     logbtn->Show(installed);
     logbtn->Enable(local && have_log);

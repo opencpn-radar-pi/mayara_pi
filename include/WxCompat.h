@@ -9,9 +9,11 @@
 #ifndef MAYARA_WX_COMPAT_H_
 #define MAYARA_WX_COMPAT_H_
 
+#include <wx/dcclient.h>
 #include <wx/display.h>
 #include <wx/font.h>
 #include <wx/gdicmn.h>
+#include <wx/stattext.h>
 #include <wx/version.h>
 #include <wx/window.h>
 
@@ -74,6 +76,20 @@ inline T DipOf(const wxWindow* w, const T& v) {
 #else
   (void)w;
   return FromDIP(v);
+#endif
+}
+
+// Wraps a label at `dip` DIPs. wxQt breaks the text into lines but leaves the
+// label one line high, so a sizer shows only the first: there the label is
+// also given the height its lines take.
+inline void WrapLabel(wxStaticText* label, int dip) {
+  label->Wrap(DipOf(label, dip));
+#ifdef __WXQT__
+  wxClientDC dc(label);
+  dc.SetFont(label->GetFont());
+  wxCoord w = 0, h = 0;
+  dc.GetMultiLineTextExtent(label->GetLabel(), &w, &h);
+  label->SetMinSize(wxSize(w + DipOf(label, 4), h));  // Qt draws a bit wider
 #endif
 }
 
