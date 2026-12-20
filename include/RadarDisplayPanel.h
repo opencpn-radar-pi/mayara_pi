@@ -244,7 +244,7 @@ class RadarDisplayPanel : public wxPanel {
   void DrawLayers(wxDC& dc, const PpiGeometry& g);
   // The translucent, smooth-edged shapes that go into the picture itself:
   // guard zones, the handles of the zone being edited, and the VRM/EBL lines,
-  // rings, dots and readout boxes. Drawn without a wxGraphicsContext, which
+  // rings and dots. Drawn without a wxGraphicsContext, which
   // not every wx build has. `geo` as in DrawLayers.
   raster::Ops ShapeLayer(const PpiGeometry& g, double geo) const;
   // Where VRM/EBL marker `i` puts its readout box, and what it says.
@@ -255,7 +255,7 @@ class RadarDisplayPanel : public wxPanel {
   };
   VrmReadout VrmEblReadout(int i, const PpiGeometry& g, double geo) const;
   wxFont VrmEblFont() const;
-  // The VRM/EBL readout text, over the boxes ShapeLayer drew.
+  // The VRM/EBL readouts, box and text, over everything geographic.
   void DrawVrmEblText(wxDC& dc, const PpiGeometry& g, double geo);
   // Cursor crosshair + a bearing/range readout for the pointer position.
   void DrawCursor(wxDC& dc, const PpiGeometry& g);
