@@ -39,6 +39,7 @@ set(MAYARA_UNIT_SRCS
     ${MAYARA_ROOT}/src/AngleScale.cpp
     ${MAYARA_ROOT}/src/Raster.cpp
     ${MAYARA_ROOT}/src/GuardZone.cpp
+    ${MAYARA_ROOT}/src/OverlayGeometry.cpp
 )
 
 set(MAYARA_TEST_SRCS
@@ -50,6 +51,7 @@ set(MAYARA_TEST_SRCS
     test_mayara_protocol.cpp
     test_angle_scale.cpp
     test_raster.cpp
+    test_overlay_geometry.cpp
 )
 
 add_executable(mayara_tests ${MAYARA_TEST_SRCS} ${MAYARA_UNIT_SRCS})
@@ -105,7 +107,7 @@ enable_testing()
 # One ctest entry per doctest suite, so `ctest -R RadarState` works and a
 # failure names the area rather than just "the tests".
 foreach(suite RadarMessage RadarState RadarPalette RadarControls MayaraProtocol
-      AngleScale)
+      AngleScale OverlayGeometry)
   add_test(NAME ${suite} COMMAND mayara_tests --test-suite=${suite}
                                  --no-intro=true --force-colors=false)
 endforeach()

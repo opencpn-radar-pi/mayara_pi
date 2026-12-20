@@ -174,6 +174,8 @@ set(SRCS
     src/RadarState.cpp
     src/Raster.cpp
     src/GuardZone.cpp
+    src/OverlayGeometry.cpp
+    src/GlOverlay.cpp
     src/RadarMessage.cpp
     src/MayaraDiscovery.cpp
     src/LocalServerHttp.cpp
@@ -201,6 +203,8 @@ set(HDRS
     include/AngleField.h
     include/AngleScale.h
     include/ServerText.h
+    include/OverlayGeometry.h
+    include/GlOverlay.h
 )
 
 if(PLUGIN_USE_SVG)

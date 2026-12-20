@@ -24,6 +24,8 @@
 #include "RadarPalette.h"
 #include "RadarDisplayPanel.h"  // PpiPrefs, ZoneEdit
 
+class GlOverlay;
+
 // Forward declarations keep implementation types out of this header.
 class wxGraphicsContext;
 class ControlsPanel;
@@ -362,6 +364,9 @@ class mayara_pi : public opencpn_plugin_121 {
   // GL chart-overlay: each radar's cached disc uploaded as a texture and drawn
   // as a rotated/scaled quad, re-uploaded only when its disc changes. Radars
   // are drawn longest-range first so the shortest range composites on top.
+  // m_gl does the drawing, through shaders where there are any (always, on
+  // Android's OpenGL ES 2).
+  std::unique_ptr<GlOverlay> m_gl;
   struct OverlayTex {
     unsigned int tex = 0;
     uint64_t gen = ~0ull;

@@ -23,7 +23,9 @@
 #include <wx/frame.h>
 #include <wx/graphics.h>
 
+#include "GlOverlay.h"
 #include "GuardZone.h"
+#include "OverlayGeometry.h"
 #include <wx/hyperlink.h>
 #include <wx/process.h>
 #include <wx/radiobox.h>
@@ -35,7 +37,9 @@
 #include <wx/toplevel.h>
 #include <wx/utils.h>
 
-#ifdef __WXOSX__
+#if defined(USE_ANDROID_GLES2)
+#include <GLES2/gl2.h>
+#elif defined(__WXOSX__)
 #include <OpenGL/gl.h>
 #else
 #include <GL/gl.h>
@@ -3777,17 +3781,8 @@ bool mayara_pi::RenderGLOverlayMultiCanvas(wxGLContext* pcontext,
   std::vector<OverlayItem> items = OverlayItems(canvasIndex);
   if (items.empty()) return false;
 
-  glEnable(GL_BLEND);
-  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-  glEnable(GL_TEXTURE_2D);
-  const float alpha = m_prefs.overlay_alpha / 100.0f;
-  glColor4f(m_radar_intensity, m_radar_intensity, m_radar_intensity, alpha);
-
-  // DrawRadarOverlay selects GL_MODELVIEW; glPopMatrix() undoes its matrix
-  // contents but not that selection, so restore whatever mode the caller had
-  // before handing control back.
-  GLint saved_matrix_mode;
-  glGetIntegerv(GL_MATRIX_MODE, &saved_matrix_mode);
+  if (!m_gl) m_gl.reset(new GlOverlay);
+  if (!m_gl->Begin(vp->pix_width, vp->pix_height)) return false;
 
   // Each radar is drawn as an annulus from the next-shorter shown radar's range
   // out to its own range; the shortest is a full disc. So the shorter radar
@@ -3801,14 +3796,11 @@ bool mayara_pi::RenderGLOverlayMultiCanvas(wxGLContext* pcontext,
     if (DrawRadarOverlay(items[k].idx, vp, inner)) drew = true;
   }
 
-  glBindTexture(GL_TEXTURE_2D, 0);
-  glDisable(GL_TEXTURE_2D);
   // Guard zones over the chart, in the same colours as the PPI so a zone reads
   // as the same thing in both places.
   if (m_prefs.overlay_zones)
     for (const OverlayItem& it : items) DrawZonesOverlay(it.idx, vp);
-  glDisable(GL_BLEND);
-  glMatrixMode(saved_matrix_mode);
+  m_gl->End();
   return drew;
 }
 
@@ -3861,38 +3853,12 @@ bool mayara_pi::DrawRadarOverlay(int index, PlugIn_ViewPort* vp,
   if (!ResolveHeading(index, &heading, nullptr)) return false;
   const double rot_deg = heading + vp->rotation * 180.0 / M_PI;
 
-  glBindTexture(GL_TEXTURE_2D, t.tex);
-  glMatrixMode(GL_MODELVIEW);
-  glPushMatrix();
-  glTranslatef(center.x, center.y, 0.0f);
-  glRotatef(rot_deg, 0.0f, 0.0f, 1.0f);
-  glScalef(radius_px, radius_px, 1.0f);
-
-  if (inner_frac <= 0.0) {
-    // Full disc. Texcoord = (0.5 + 0.5*vertex).
-    glBegin(GL_QUADS);
-    glTexCoord2f(0.0f, 0.0f); glVertex2f(-1.0f, -1.0f);
-    glTexCoord2f(1.0f, 0.0f); glVertex2f(1.0f, -1.0f);
-    glTexCoord2f(1.0f, 1.0f); glVertex2f(1.0f, 1.0f);
-    glTexCoord2f(0.0f, 1.0f); glVertex2f(-1.0f, 1.0f);
-    glEnd();
-  } else {
-    // Annulus from inner_frac to 1.0 -- the inner circle is not drawn, so a
-    // shorter-range radar occludes this one there.
-    const int kSeg = 96;
-    const double ri = std::min(0.999, inner_frac);
-    glBegin(GL_TRIANGLE_STRIP);
-    for (int i = 0; i <= kSeg; ++i) {
-      const double a = 2.0 * M_PI * i / kSeg;
-      const double c = std::cos(a), s = std::sin(a);
-      const float ix = static_cast<float>(ri * c), iy = static_cast<float>(ri * s);
-      const float ox = static_cast<float>(c), oy = static_cast<float>(s);
-      glTexCoord2f(0.5f + 0.5f * ix, 0.5f + 0.5f * iy); glVertex2f(ix, iy);
-      glTexCoord2f(0.5f + 0.5f * ox, 0.5f + 0.5f * oy); glVertex2f(ox, oy);
-    }
-    glEnd();
-  }
-  glPopMatrix();
+  // Annulus from inner_frac out (the inner circle is left to a shorter-range
+  // radar), or the whole disc when inner_frac is 0.
+  const float alpha = m_prefs.overlay_alpha / 100.0f;
+  m_gl->TexturedStrip(
+      t.tex, EchoDiscStrip(center.x, center.y, radius_px, rot_deg, inner_frac),
+      m_radar_intensity, m_radar_intensity, m_radar_intensity, alpha);
   return true;
 }
 
@@ -3923,34 +3889,11 @@ void mayara_pi::DrawZonesOverlay(int index, PlugIn_ViewPort* vp) {
     ZoneRing ring;
     if (!GuardZoneRing(ctrl->Value(kGuardZoneIds[z]), base, ppm, &ring))
       continue;
-    const double r_in = ring.r_in, r_out = ring.r_out;
-    const double a0 = ring.a0, a1 = ring.a1;
-    const Rgba& f = kGuardZoneStyles[z].fill;
-    const Rgba& l = kGuardZoneStyles[z].stroke;
-    const int seg = std::max(8, static_cast<int>((a1 - a0) * 24));
-
-    glColor4ub(f.r, f.g, f.b, f.a);
-    glBegin(GL_TRIANGLE_STRIP);
-    for (int i = 0; i <= seg; ++i) {
-      const double a = a0 + (a1 - a0) * i / seg;
-      const double c = std::cos(a), sn = std::sin(a);
-      glVertex2f(centre.x + r_in * c, centre.y + r_in * sn);
-      glVertex2f(centre.x + r_out * c, centre.y + r_out * sn);
-    }
-    glEnd();
-
-    glColor4ub(l.r, l.g, l.b, l.a);
-    glLineWidth(1.0f);
-    for (double r : {r_in, r_out}) {
-      glBegin(GL_LINE_STRIP);
-      for (int i = 0; i <= seg; ++i) {
-        const double a = a0 + (a1 - a0) * i / seg;
-        glVertex2f(centre.x + r * std::cos(a), centre.y + r * std::sin(a));
-      }
-      glEnd();
-    }
+    const ZoneShape shape = GuardZoneShape(ring, centre.x, centre.y);
+    m_gl->FillStrip(shape.fill, kGuardZoneStyles[z].fill);
+    m_gl->LineStrip(shape.inner_edge, kGuardZoneStyles[z].stroke);
+    m_gl->LineStrip(shape.outer_edge, kGuardZoneStyles[z].stroke);
   }
-  glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 void mayara_pi::SetPositionFixEx(PlugIn_Position_Fix_Ex& pfix) {

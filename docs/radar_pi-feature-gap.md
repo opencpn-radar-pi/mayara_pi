@@ -347,6 +347,14 @@ the wxDC chart overlay) is fenced with `wxUSE_GRAPHICS_CONTEXT`; without one
 the wxDC overlay draws nothing, which costs nothing on Android, where OpenCPN
 always draws the chart with OpenGL.
 
+That OpenGL is ES 2 on Android: no `glBegin`, no matrix stack, no fixed
+colours. The OpenGL chart overlay therefore works out every vertex on the CPU
+(`OverlayGeometry.h`, unit tested) and draws them through two small shaders of
+its own with a canvas-pixel projection (`GlOverlay.h`), as OpenCPN's piDC does
+for plugins. Desktop OpenGL 2.0+ runs the same shaders, so the Android path is
+the one tested everywhere; only a desktop limited to OpenGL 1.x falls back to
+fixed-function vertex arrays, drawing the same vertices.
+
 ## Radars that skip angles
 
 A Furuno DRS4D-NXT reports 8192 angles but sends about 880 spokes a revolution,
