@@ -2,6 +2,7 @@
  * mayara_pi - radar-image panel.
  *****************************************************************************/
 #include "RadarDisplayPanel.h"
+#include "WxCompat.h"
 
 #include <chrono>
 
@@ -50,7 +51,7 @@ void LozengeBg(wxDC& dc, const wxWindow* win, const wxRect& r, int radius,
   dc.SetBrush(wxBrush(t.lozenge_bg));
   // A default one-pixel pen is a hairline on a scaled display, which left the
   // outlines far fainter than the type they enclose.
-  dc.SetPen(wxPen(t.lozenge_border, win->FromDIP(1)));
+  dc.SetPen(wxPen(t.lozenge_border, DipOf(win, 1)));
   dc.DrawRoundedRectangle(r.x, r.y, r.width, r.height, radius);
 }
 
@@ -82,8 +83,8 @@ void DrawGauge(wxDC& dc, const wxWindow* win, wxPoint c,
                const wxString& letter, double frac, bool is_auto,
                const wxColour& ink, const wxColour& accent) {
   // Device-independent: see the note in DrawIconBar.
-  const int R = win->FromDIP(11), SEG = 16, yoff = win->FromDIP(2);
-  const int pen = win->FromDIP(2);
+  const int R = DipOf(win, 11), SEG = 16, yoff = DipOf(win, 2);
+  const int pen = DipOf(win, 2);
   auto pt = [&](double a) {
     return wxPoint(c.x + static_cast<int>(std::lround(R * std::cos(a))),
                    c.y - static_cast<int>(std::lround(R * std::sin(a))) + yoff);
@@ -113,7 +114,7 @@ void DrawGauge(wxDC& dc, const wxWindow* win, wxPoint c,
   dc.GetTextExtent(letter, &tw, &th);
   // Tight under the arc: the glyph sits well below the top of its text box,
   // so a nominal gap here reads as a much wider one.
-  dc.DrawText(letter, c.x - tw / 2, c.y + yoff + win->FromDIP(1));
+  dc.DrawText(letter, c.x - tw / 2, c.y + yoff + DipOf(win, 1));
 }
 
 // The two VRM/EBL markers, as in the mayara GUI.
@@ -1413,8 +1414,8 @@ void RadarDisplayPanel::DrawCursorChip(wxDC& dc, const PpiGeometry& g,
 // Sizes in DIPs, so it is the same size to the eye on a 200% display.
 static void DrawCrosshair(wxDC& dc, wxWindow* win, const wxPoint& p, int arm,
                           const wxColour& col, int width) {
-  const int a = win->FromDIP(arm), gap = win->FromDIP(3);
-  dc.SetPen(wxPen(col, win->FromDIP(width)));
+  const int a = DipOf(win, arm), gap = DipOf(win, 3);
+  dc.SetPen(wxPen(col, DipOf(win, width)));
   dc.DrawLine(p.x - a, p.y, p.x - gap, p.y);
   dc.DrawLine(p.x + gap, p.y, p.x + a, p.y);
   dc.DrawLine(p.x, p.y - a, p.x, p.y - gap);

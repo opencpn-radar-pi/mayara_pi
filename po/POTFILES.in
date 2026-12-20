@@ -34,4 +34,5 @@ include/AngleScale.h
 include/ServerText.h
 include/OverlayGeometry.h
 include/GlOverlay.h
+include/WxCompat.h
 po/server_strings.h

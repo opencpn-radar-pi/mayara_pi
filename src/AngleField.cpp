@@ -2,6 +2,7 @@
  * mayara_pi - an angle, shown and edited in degrees. See AngleField.h.
  *****************************************************************************/
 #include "AngleField.h"
+#include "WxCompat.h"
 
 #include <algorithm>
 #include <cmath>
@@ -76,7 +77,7 @@ class AnglePopup : public wxPopupTransientWindow {
   // kept on the screen. As tall as the screen comfortably allows: the taller
   // the track, the finer a finger can place the thumb.
   void ShowBeside(wxWindow* anchor) {
-    const wxRect area = wxDisplay(anchor).GetClientArea();
+    const wxRect area = wxDisplay(DisplayIndexOf(anchor)).GetClientArea();
     const int margin = FromDIP(8);
     const int w = FromDIP(170);
     const int h = std::max(FromDIP(260),

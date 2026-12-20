@@ -2,6 +2,7 @@
  * mayara_pi - OpenCPN plugin for mayara-server.
  *****************************************************************************/
 #include "mayara_pi.h"
+#include "WxCompat.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,7 +15,9 @@
 #ifdef __WXMSW__
 #include <windows.h>
 #endif
+#if wxCHECK_VERSION(3, 1, 6)
 #include <wx/bmpbndl.h>
+#endif
 #include <wx/clrpicker.h>
 #include <wx/dcmemory.h>
 #include <wx/display.h>
@@ -26,6 +29,7 @@
 #include "GlOverlay.h"
 #include "GuardZone.h"
 #include "OverlayGeometry.h"
+#include "Raster.h"
 #include <wx/hyperlink.h>
 #include <wx/process.h>
 #include <wx/radiobox.h>
@@ -344,11 +348,47 @@ static const char kRadarSvg[] =
     "<circle cx='16' cy='8' r='1.1' fill='#e8e8e8' stroke='none'/>"
     "</svg>";
 
+#if wxCHECK_VERSION(3, 1, 6)
 static wxBitmap RadarIcon(int px) {
   wxBitmapBundle bb = wxBitmapBundle::FromSVG(kRadarSvg, wxSize(px, px));
   if (bb.IsOk()) return bb.GetBitmap(wxSize(px, px));
   return wxBitmap(px, px, 32);  // transparent fallback
 }
+#else
+// No wxBitmapBundle to rasterise the SVG before wx 3.1.6 (OpenCPN Android's
+// wxQt is 3.1.0), so the same glyph is drawn with the PPI's rasterizer, in
+// the SVG's 24-unit coordinates scaled to `px`.
+static wxBitmap RadarIcon(int px) {
+  const double k = px / 24.0;
+  auto ink = [](uint8_t a) {
+    Rgba c;
+    c.r = c.g = c.b = 0xe8;
+    c.a = a;
+    return c;
+  };
+  const double w = 1.6 * k;
+  const double c = 12 * k;
+  // The sweep: from straight up, clockwise to the point (20.4, 7.2).
+  const double a0 = -M_PI / 2, a1 = std::atan2(7.2 - 12, 20.4 - 12);
+  raster::Ops ops;
+  ops.push_back(raster::Sector(c, c, 0, 9.5 * k, a0, a1, false, ink(64)));
+  for (double r : {9.5, 6.0, 2.3})
+    ops.push_back(raster::Ring(c, c, r * k, w, ink(255)));
+  ops.push_back(raster::Line(c, c, c, 2.5 * k, w, ink(255)));
+  ops.push_back(raster::Disc(16 * k, 8 * k, 1.1 * k, ink(255)));
+  std::vector<uint8_t> rgba(static_cast<size_t>(px) * px * 4, 0);
+  raster::Draw(raster::Surface(rgba.data(), px, px, 4), ops);
+  wxImage img(px, px);
+  img.InitAlpha();
+  for (int i = 0; i < px * px; ++i) {
+    img.GetData()[3 * i] = rgba[4 * i];
+    img.GetData()[3 * i + 1] = rgba[4 * i + 1];
+    img.GetData()[3 * i + 2] = rgba[4 * i + 2];
+    img.GetAlpha()[i] = rgba[4 * i + 3];
+  }
+  return wxBitmap(img);
+}
+#endif
 
 mayara_pi::mayara_pi(void* ppimgr) : opencpn_plugin_121(ppimgr) {
   m_panel_bitmap = RadarIcon(48);
@@ -1119,7 +1159,7 @@ void mayara_pi::ShowAccessDialog() {
         "Ask the server for permission below, then approve the request in the "
         "Signal K web interface under Security -> Access Requests. The "
         "permission is remembered, so this is only needed once."));
-  intro->Wrap(intro->FromDIP(420));
+  intro->Wrap(DipOf(intro, 420));
   top->Add(intro, 0, wxALL, 12);
 
   m_access_status = new wxStaticText(dlg, wxID_ANY, wxEmptyString);
@@ -1189,7 +1229,7 @@ void mayara_pi::UpdateAccessDialog() {
   if (line == m_access_last_line) return;  // called once a second; don't churn
   m_access_last_line = line;
   m_access_status->SetLabel(line);
-  m_access_status->Wrap(m_access_status->FromDIP(420));
+  m_access_status->Wrap(DipOf(m_access_status, 420));
   if (m_access_button) m_access_button->Enable(can_ask);
   m_access_dialog->Layout();
   m_access_dialog->Fit();
@@ -2109,14 +2149,14 @@ void mayara_pi::ShowSearchDialog() {
       _("Looking for a Signal K server with mayara-server on the network...\n\n"
         "If it isn't found automatically, enter the address of your Signal K "
         "server or a Mayara server below."));
-  intro->Wrap(intro->FromDIP(400));
+  intro->Wrap(DipOf(intro, 400));
   top->Add(intro, 0, wxALL, 12);
 
   auto* row = new wxBoxSizer(wxHORIZONTAL);
   row->Add(new wxStaticText(dlg, wxID_ANY, _("Host / IP:")), 0,
            wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
   auto* host = new wxTextCtrl(dlg, wxID_ANY, wxEmptyString, wxDefaultPosition,
-                              dlg->FromDIP(wxSize(220, -1)));
+                              DipOf(dlg, wxSize(220, -1)));
   row->Add(host, 1, wxALIGN_CENTER_VERTICAL);
   top->Add(row, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
 
@@ -2201,7 +2241,7 @@ void mayara_pi::ShowNoRadarNotice(const std::string& server_url,
                 wxString::FromUTF8(server_url.c_str()))
           : wxString(_("No radar found by mayara -- I recommend you open the "
                        "following link to investigate why:")));
-  msg->Wrap(msg->FromDIP(400));
+  msg->Wrap(DipOf(msg, 400));
   top->Add(msg, 0, wxALL, 12);
   if (!url.IsEmpty()) {
     auto* link = new wxHyperlinkCtrl(dlg, wxID_ANY, url, url);
@@ -2323,7 +2363,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
   auto* extra_args = new wxTextCtrl(
       spage, wxID_ANY,
       wxString::FromUTF8(m_server->Options().extra_args.c_str()),
-      wxDefaultPosition, spage->FromDIP(wxSize(240, -1)));
+      wxDefaultPosition, DipOf(spage, wxSize(240, -1)));
   erow->Add(extra_args, 1, wxALIGN_CENTER_VERTICAL);
   // What can go in that field is whatever the installed server accepts, and
   // only it knows: show its own --help rather than a copy that would drift.
@@ -2338,7 +2378,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
         "radar or feature not yet exposed above. Run through a shell, so "
         "anyone able to change this setting can run arbitrary commands as "
         "you -- only set it yourself, on a computer you trust."));
-  ehint->Wrap(ehint->FromDIP(330));
+  ehint->Wrap(DipOf(ehint, 330));
   lbox->Add(ehint, 0, wxTOP, 2);
   sbox->Add(lbox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 24);
 
@@ -2349,7 +2389,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
             wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
   auto* server = new wxTextCtrl(
       spage, wxID_ANY, wxString::FromUTF8(m_explicit_server_url.c_str()),
-      wxDefaultPosition, spage->FromDIP(wxSize(240, -1)));
+      wxDefaultPosition, DipOf(spage, wxSize(240, -1)));
   nrow->Add(server, 1, wxALIGN_CENTER_VERTICAL);
   nbox->Add(nrow, 0, wxEXPAND | wxBOTTOM, 4);
   auto* shint = new wxStaticText(
@@ -2357,7 +2397,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       _("Blank = find it automatically (mDNS, or the Signal K server OpenCPN "
         "is set up for). Otherwise a host or host:port - :3000 for Signal K, "
         ":6502 for mayara."));
-  shint->Wrap(shint->FromDIP(330));
+  shint->Wrap(DipOf(shint, 330));
   nbox->Add(shint, 0);
   sbox->Add(nbox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 24);
   spage->SetSizer(sbox);
@@ -2399,7 +2439,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       _("Radars are spread evenly across the windows. One window shows all "
         "radars; more windows split them (e.g. 8 radars across 2 windows = 4 "
         "per window)."));
-  whint->Wrap(whint->FromDIP(330));
+  whint->Wrap(DipOf(whint, 330));
   dbox->Add(whint, 0, wxALL, 8);
 
   auto* cb_top =
@@ -2453,7 +2493,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       dpage, wxID_ANY,
       _("OpenCPN's own notification icon still marks a guard-zone alarm "
         "either way; this only controls the audible chime."));
-  ahint->Wrap(ahint->FromDIP(330));
+  ahint->Wrap(DipOf(ahint, 330));
   dbox->Add(ahint, 0, wxALL, 8);
 
   dpage->SetSizer(dbox);
@@ -2476,7 +2516,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
         "drive the chart's heading and its targets appear in OpenCPN's target "
         "list alongside AIS. Leave both off if another source already "
         "provides them."));
-  fdhint->Wrap(fdhint->FromDIP(330));
+  fdhint->Wrap(DipOf(fdhint, 330));
   fdbox->Add(fdhint, 0, wxALL, 8);
   fdpage->SetSizer(fdbox);
   book->AddPage(fdpage, _("Feed OpenCPN"));
@@ -2543,7 +2583,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
         "magenta and green throughout, so a moving target can never be read "
         "as an echo. Changing a colour on a built-in copies it to a profile "
         "of your own first."));
-  chint->Wrap(chint->FromDIP(330));
+  chint->Wrap(DipOf(chint, 330));
   cbox->Add(chint, 0, wxALL, 8);
   cpage->SetSizer(cbox);
   book->AddPage(cpage, _("Colours"));
@@ -2770,7 +2810,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
                                    ? _("mayara-server %s, running.")
                                    : _("mayara-server %s, installed."),
                                m_server->InstalledVersion()));
-    lstatus->Wrap(lstatus->FromDIP(330));
+    lstatus->Wrap(DipOf(lstatus, 330));
     lstatus->Enable(local);
     // Offer the download when it is missing or a newer release exists.
     const bool can_get =
@@ -2796,7 +2836,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
                                           : _("Server log: %s (not written "
                                               "yet)"),
                                       logfile));
-    logpath->Wrap(logpath->FromDIP(330));
+    logpath->Wrap(DipOf(logpath, 330));
     logpath->Enable(local);
     logbtn->Show(installed);
     logbtn->Enable(local && have_log);
@@ -2843,7 +2883,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
     auto* hbox = new wxBoxSizer(wxVERTICAL);
     auto* help = new wxTextCtrl(
         &hd, wxID_ANY, _("Asking mayara-server..."), wxDefaultPosition,
-        hd.FromDIP(wxSize(640, 440)),
+        DipOf(&hd, wxSize(640, 440)),
         wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP | wxHSCROLL);
     help->SetFont(wxFont(wxFontInfo().Family(wxFONTFAMILY_TELETYPE)));
     hbox->Add(help, 1, wxEXPAND | wxALL, 8);
@@ -3319,12 +3359,12 @@ void mayara_pi::RebuildWindows() {
       // Debian trixie with the PPI unticked, leaving just the controls.
       const long style = (wxDEFAULT_FRAME_STYLE & ~wxMINIMIZE_BOX) |
                          (m_ppi_stay_on_top ? wxFRAME_FLOAT_ON_PARENT : 0);
-      const wxSize initial = m_parent_window->FromDIP(wxSize(880, 560));
+      const wxSize initial = DipOf(m_parent_window, wxSize(880, 560));
       auto* frame = new wxFrame(m_parent_window, wxID_ANY, wxEmptyString,
                                 wxDefaultPosition, initial, style);
       win = new MayaraPpiWindow(frame, m_client.get(), grp);
       frame->SetTitle(win->Title());
-      frame->SetMinSize(frame->FromDIP(wxSize(480, 320)));
+      frame->SetMinSize(DipOf(frame, wxSize(480, 320)));
       auto* fs = new wxBoxSizer(wxVERTICAL);
       fs->Add(win, 1, wxEXPAND);
       frame->SetSizer(fs);

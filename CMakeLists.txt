@@ -205,6 +205,7 @@ set(HDRS
     include/ServerText.h
     include/OverlayGeometry.h
     include/GlOverlay.h
+    include/WxCompat.h
 )
 
 if(PLUGIN_USE_SVG)

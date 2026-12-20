@@ -2,6 +2,7 @@
  * mayara_pi - schema-driven control panel.
  *****************************************************************************/
 #include "ControlsPanel.h"
+#include "WxCompat.h"
 
 #include <algorithm>
 #include <chrono>

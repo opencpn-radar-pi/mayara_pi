@@ -355,6 +355,15 @@ for plugins. Desktop OpenGL 2.0+ runs the same shaders, so the Android path is
 the one tested everywhere; only a desktop limited to OpenGL 1.x falls back to
 fixed-function vertex arrays, drawing the same vertices.
 
+Plugins for OpenCPN on Android compile against OpenCPN's own wxQt, which is
+still wxWidgets 3.1.0 (OCPNAndroidCommon; OpenCPN's core links the same 3.1
+libraries). `WxCompat.h` covers what that lacks -- `FromDIP` (scaled by the
+display's density), `wxDisplay(window)`, and the SVG toolbar icon, drawn with
+the rasterizer instead -- and is inert on every other platform. The local
+mayara-server is not offered there: Android has no server build, and apps may
+not start downloaded executables. The plugin needs an OpenCPN that provides
+plugin API 1.21.
+
 ## Radars that skip angles
 
 A Furuno DRS4D-NXT reports 8192 angles but sends about 880 spokes a revolution,

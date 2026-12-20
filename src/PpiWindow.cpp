@@ -3,6 +3,7 @@
  * control panel), hosted either by a floating frame or a docked AUI pane.
  *****************************************************************************/
 #include "PpiWindow.h"
+#include "WxCompat.h"
 
 #include <algorithm>
 #include <cstdio>

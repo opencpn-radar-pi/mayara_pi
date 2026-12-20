@@ -2,6 +2,7 @@
  * mayara_pi - owner-drawn, theme-aware controls.
  *****************************************************************************/
 #include "ThemedControls.h"
+#include "WxCompat.h"
 
 #include <algorithm>
 #include <functional>
@@ -112,7 +113,7 @@ class ThemedChoicePopup : public wxPopupTransientWindow {
     // places it directly, left-aligned under the anchor, flipping above and
     // clamping sideways only if it wouldn't otherwise fit on screen.
     const wxPoint top_left = anchor->ClientToScreen(wxPoint(0, 0));
-    const wxRect screen = wxDisplay(anchor).GetGeometry();
+    const wxRect screen = wxDisplay(DisplayIndexOf(anchor)).GetGeometry();
     wxPoint pos(top_left.x, top_left.y + anchor->GetSize().y);
     if (pos.y + h > screen.GetBottom()) {
       const int above_y = top_left.y - h;
