@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+#
+# Build the Android plugin (arm64 or armhf) on a GitHub-hosted Ubuntu runner.
+#
+#   ci/github-build-android.sh arm64|armhf
+#
+# Replaces ci/circleci-build-android-*.sh, which come from the FE2 template and
+# assume the CircleCI image: the NDK under /home/circleci/android-sdk, a pip
+# --user cmake, apt packages removed to make room for it. GitHub's runner has
+# cmake and the Android SDK with several NDKs already, so all this needs is the
+# OpenCPN Android support package (prebuilt wxQt and Qt for each ABI) and the
+# NDK the job names in NDK_HOME (default: the runner's latest).
+
+set -euo pipefail
+
+abi="${1:?usage: $0 arm64|armhf}"
+case "$abi" in
+  arm64)
+    toolchain=cmake/android-aarch64-toolchain.cmake
+    wx_config=androideabi-qt-arm64
+    wxqt_build=build_android_release_64_static_O3
+    qt_build=build_arm64/qtbase
+    export OCPN_TARGET=android-arm64
+    ;;
+  armhf)
+    toolchain=cmake/android-armhf-toolchain.cmake
+    wx_config=androideabi-qt-armhf
+    wxqt_build=build_android_release_19_static_O3
+    qt_build=build_arm32_19_O3/qtbase
+    export OCPN_TARGET=android-armhf
+    ;;
+  *)
+    echo "unknown ABI: $abi" >&2
+    exit 1
+    ;;
+esac
+
+git submodule update --init opencpn-libs
+
+# The NDK. The toolchain files read NDK_HOME.
+if [ -z "${NDK_HOME:-}" ]; then
+  NDK_HOME="${ANDROID_NDK_LATEST_HOME:-}"
+fi
+if [ -z "$NDK_HOME" ] || [ ! -d "$NDK_HOME" ]; then
+  echo "No NDK found. Installed under ${ANDROID_HOME:-?}/ndk:" >&2
+  ls "${ANDROID_HOME:-/nonexistent}/ndk" >&2 || true
+  exit 1
+fi
+export NDK_HOME
+echo "Using NDK $NDK_HOME"
+ls "${ANDROID_HOME:-/nonexistent}/ndk" || true
+
+# Prebuilt wxQt and Qt for Android, as the FE2 scripts fetch them.
+if [ ! -d OCPNAndroidCommon-master ]; then
+  wget -q https://github.com/bdbcat/OCPNAndroidCommon/archive/master.zip \
+    -O OCPNAndroidCommon-master.zip
+  unzip -qq -o OCPNAndroidCommon-master.zip
+  rm -f OCPNAndroidCommon-master.zip
+fi
+
+sudo apt-get -q update
+sudo apt-get -y -q install gettext
+
+# A tag or the default branch is a release build, anything else debug -- what
+# the FE2 scripts meant to do (their test of "$(BUILD_TYPE)" ran a command).
+if [ -z "${BUILD_TYPE:-}" ]; then
+  if [ -n "$(git tag --contains HEAD)" ] ||
+    [ "$(git branch --show-current)" = "$(git remote show origin 2>/dev/null |
+      sed -n 's/.*HEAD branch: //p')" ]; then
+    BUILD_TYPE=Release
+  else
+    BUILD_TYPE=Debug
+  fi
+fi
+
+rm -rf build
+mkdir build
+cd build
+cmake -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
+  -D_wx_selected_config="$wx_config" \
+  -DwxQt_Build="$wxqt_build" \
+  -DQt_Build="$qt_build" \
+  -DOCPN_Android_Common=OCPNAndroidCommon-master \
+  -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+  ..
+make -j"$(nproc)" VERBOSE=1
+make package

@@ -518,24 +518,22 @@ jobs:
           fi
 
   # --------------------------------------------------------------- Android --
-  # Disabled: the FE2 android scripts provision the SDK/NDK the CircleCI way
-  # and have not been ported, so these only ever fail. The jobs are kept (rather
-  # than deleted) so re-enabling is a one-line change once that work is done.
+  # ci/github-build-android.sh, not the FE2 circleci-build-android-*.sh: those
+  # expect the CircleCI image's SDK layout. This uses the runner's own NDK.
   android:
-    if: false
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: android-arm64, script: ci/circleci-build-android-arm64.sh }
-          - { name: android-armhf, script: ci/circleci-build-android-armhf.sh }
+          - { name: android-arm64, abi: arm64 }
+          - { name: android-armhf, abi: armhf }
     name: ${{ matrix.name }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
         with: { submodules: recursive, fetch-depth: 0 }
       - name: Build
-        run: bash ${{ matrix.script }}
+        run: bash ci/github-build-android.sh ${{ matrix.abi }}
       - name: Publish to Cloudsmith
         if: env.CLOUDSMITH_API_KEY != '' && github.event_name != 'pull_request'
         run: |
