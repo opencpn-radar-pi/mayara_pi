@@ -9,7 +9,6 @@
 #include <wx/dcbuffer.h>
 #include <wx/display.h>
 #include <wx/popupwin.h>
-#include <wx/time.h>
 #include <wx/timer.h>
 
 namespace {
@@ -321,8 +320,12 @@ class AnglePopup : public wxPopupTransientWindow {
       }
       return;
     }
-    if (ms.LeftIsDown() && !GetScreenRect().Contains(wxGetMousePosition())) {
-      m_reopen_suppressed = true;
+    const wxPoint at = wxGetMousePosition();
+    if (ms.LeftIsDown() && !GetScreenRect().Contains(at)) {
+      // Only a press on the field itself must not reopen the slider on its
+      // release; a press anywhere else just closes it.
+      m_reopen_suppressed =
+          m_field && m_field->GetScreenRect().Contains(at);
       Close(true);
     }
   }
@@ -464,12 +467,11 @@ AngleField::AngleField(wxWindow* parent, const MayaraTheme& theme,
   Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent&) {
     m_pressed_here = true;
     // A press here that closes the slider must not reopen it on release: that
-    // is the case while the slider is still open, or when the slider's own
-    // watch closed it a moment ago for this same press. Any other press is a
-    // fresh tap, so a stale suppression from a press elsewhere is dropped.
-    const long long now = wxGetLocalTimeMillis().GetValue();
-    m_suppress_next_open =
-        m_popup != nullptr || now - m_closed_by_press_ms < 300;
+    // is the case while the slider is still open, or when the slider's watch
+    // already closed it for this very press (it saw the press on the field
+    // before this event arrived). Any other press is a fresh tap.
+    m_suppress_next_open = m_popup != nullptr || m_closed_by_this_press;
+    m_closed_by_this_press = false;
   });
   Bind(wxEVT_LEFT_UP, &AngleField::OnClick, this);
   Bind(wxEVT_LEAVE_WINDOW, [this](wxMouseEvent& e) {
@@ -538,8 +540,10 @@ void AngleField::PopupMoved(double deg) {
 
 void AngleField::PopupClosed(bool keep, bool reopen_suppressed) {
   m_popup = nullptr;
-  if (reopen_suppressed)
-    m_closed_by_press_ms = wxGetLocalTimeMillis().GetValue();
+  // The watch saw a press on this field. If its LEFT_DOWN has not arrived yet
+  // (m_pressed_here is still false), that event belongs to the press which
+  // closed the slider; once it has, the flag above already covers it.
+  m_closed_by_this_press = reopen_suppressed && !m_pressed_here;
   if (!keep && m_deg != m_before) {
     m_deg = m_before;
     Send(wxEVT_SLIDER);  // live listeners follow the value back
@@ -560,6 +564,7 @@ void AngleField::Open() {
 void AngleField::OnClick(wxMouseEvent&) {
   const bool fire = m_pressed_here;
   m_pressed_here = false;
+  m_closed_by_this_press = false;
   SetFocus();
   if (m_suppress_next_open) {
     // The release of the press that closed the slider (or is closing it, if
