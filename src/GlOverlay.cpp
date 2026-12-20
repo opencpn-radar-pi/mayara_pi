@@ -57,6 +57,24 @@
 #ifndef GL_VERTEX_ATTRIB_ARRAY_ENABLED
 #define GL_VERTEX_ATTRIB_ARRAY_ENABLED 0x8622
 #endif
+#ifndef GL_VERTEX_ATTRIB_ARRAY_SIZE
+#define GL_VERTEX_ATTRIB_ARRAY_SIZE 0x8623
+#endif
+#ifndef GL_VERTEX_ATTRIB_ARRAY_STRIDE
+#define GL_VERTEX_ATTRIB_ARRAY_STRIDE 0x8624
+#endif
+#ifndef GL_VERTEX_ATTRIB_ARRAY_TYPE
+#define GL_VERTEX_ATTRIB_ARRAY_TYPE 0x8625
+#endif
+#ifndef GL_VERTEX_ATTRIB_ARRAY_NORMALIZED
+#define GL_VERTEX_ATTRIB_ARRAY_NORMALIZED 0x886A
+#endif
+#ifndef GL_VERTEX_ATTRIB_ARRAY_POINTER
+#define GL_VERTEX_ATTRIB_ARRAY_POINTER 0x8645
+#endif
+#ifndef GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING
+#define GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING 0x889F
+#endif
 
 // Windows' opengl32.dll exports OpenGL 1.1 and nothing later: the rest comes
 // from the driver at run time. Elsewhere the library exports them and the
@@ -92,6 +110,7 @@ struct GlFunctions {
   void(APIENTRY* EnableVertexAttribArray)(GLuint);
   void(APIENTRY* DisableVertexAttribArray)(GLuint);
   void(APIENTRY* GetVertexAttribiv)(GLuint, GLenum, GLint*);
+  void(APIENTRY* GetVertexAttribPointerv)(GLuint, GLenum, GLvoid**);
   void(APIENTRY* BindBuffer)(GLenum, GLuint);
 };
 GlFunctions g_gl = {};
@@ -130,6 +149,7 @@ bool LoadGlFunctions() {
     ok &= Load(&g_gl.EnableVertexAttribArray, "glEnableVertexAttribArray");
     ok &= Load(&g_gl.DisableVertexAttribArray, "glDisableVertexAttribArray");
     ok &= Load(&g_gl.GetVertexAttribiv, "glGetVertexAttribiv");
+    ok &= Load(&g_gl.GetVertexAttribPointerv, "glGetVertexAttribPointerv");
     ok &= Load(&g_gl.BindBuffer, "glBindBuffer");
     state = ok ? 1 : -1;
   }
@@ -160,6 +180,7 @@ bool LoadGlFunctions() {
 #define glEnableVertexAttribArray g_gl.EnableVertexAttribArray
 #define glDisableVertexAttribArray g_gl.DisableVertexAttribArray
 #define glGetVertexAttribiv g_gl.GetVertexAttribiv
+#define glGetVertexAttribPointerv g_gl.GetVertexAttribPointerv
 #define glBindBuffer g_gl.BindBuffer
 #else
 namespace {
