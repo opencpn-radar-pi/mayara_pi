@@ -2917,11 +2917,14 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
 
   top->Add(book, 1, wxEXPAND | wxALL, 8);
   auto* bottom = new wxBoxSizer(wxHORIZONTAL);
+#ifndef __ANDROID__
+  // Not on Android: there is no browser a plugin can hand the page to.
   auto* changelog_btn = new wxButton(&dlg, wxID_ANY, _("Changelog"));
   changelog_btn->Bind(wxEVT_BUTTON, [this, &dlg](wxCommandEvent&) {
     OpenChangelog(&dlg);
   });
   bottom->Add(changelog_btn, 0, wxALIGN_CENTER_VERTICAL);
+#endif
   bottom->AddStretchSpacer(1);
   bottom->Add(dlg.CreateButtonSizer(wxOK | wxCANCEL), 0);
   top->Add(bottom, 0, wxEXPAND | wxALL, 8);
