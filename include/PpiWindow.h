@@ -72,6 +72,14 @@ class MayaraPpiWindow : public wxPanel {
   // Wire the View section's "Dock in OpenCPN" toggle.
   void SetDockControl(std::function<bool()> get, std::function<void(bool)> set);
 
+  // With several radars, the window shows the one chosen in the controls'
+  // selector unless "All radars" is on. Both choices are the plugin's to keep:
+  // whether all are shown, and the chosen radar's id.
+  void SetRadarChoiceHandlers(std::function<bool()> get_all,
+                              std::function<void(bool)> set_all,
+                              std::function<std::string()> get_radar,
+                              std::function<void(const std::string&)> set_radar);
+
   // Where the rendering time goes, for every picture in this window. Wired
   // only while verbose logging is on.
   void SetPerfLog(std::function<void(const wxString&)> cb);
@@ -139,6 +147,9 @@ class MayaraPpiWindow : public wxPanel {
   int DesiredCols() const;             // columns from the window's aspect
   void BuildGrid();                    // show all pictures in a grid
   void SoloPicture(RadarDisplayPanel* only);  // show just one picture
+  // The resting layout: the chosen picture alone, or all of them in a grid.
+  void ArrangePictures();
+  RadarDisplayPanel* PanelFor(int radar_index);
   // Show or hide the radar pictures for the View section PPI toggle. They are
   // hidden one by one rather than by hiding m_grid: m_controls is a child of
   // m_grid, so hiding the container would take the panel with it and leave no
@@ -175,6 +186,10 @@ class MayaraPpiWindow : public wxPanel {
   bool m_solo = false;      // a single picture is shown for its open menu
   RadarDisplayPanel* m_solo_panel = nullptr;  // which one, while m_solo
   bool m_pictures_shown = true;  // View section PPI toggle
+  bool m_show_all = false;  // all pictures in a grid, not just the chosen one
+  RadarDisplayPanel* m_chosen = nullptr;  // the one shown when not all
+  std::function<void(bool)> m_all_set;
+  std::function<void(const std::string&)> m_radar_set;
   bool m_grew = false;      // the menu widened the window
   wxRect m_pre_grow;        // window geometry before it was widened
   bool m_fs = false;        // frame is in radar full-screen

@@ -70,6 +70,12 @@ class ControlsPanel : public wxWindow {
   void SetFullScreenControl(std::function<bool()> get,
                             std::function<void(bool)> set);
 
+  // "All radars" toggle for the View section, in a window hosting several.
+  void SetAllRadarsControl(std::function<bool()> get,
+                           std::function<void(bool)> set);
+  // Told the radar index the selector at the top was switched to.
+  void SetRadarChosenCallback(std::function<void(int)> cb);
+
   // "Auto" button next to Range: whether the chart's zoom drives this
   // radar's range. get_relevant says whether this radar is on any canvas's
   // overlay right now -- the button is hidden entirely when it is not,

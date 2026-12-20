@@ -244,6 +244,11 @@ class ControlsBody : public wxScrolledWindow {
   void SetDockControl(std::function<bool()> get, std::function<void(bool)> set);
   void SetFullScreenControl(std::function<bool()> get,
                             std::function<void(bool)> set);
+  void SetAllRadarsControl(std::function<bool()> get,
+                           std::function<void(bool)> set);
+  void SetRadarChosenCallback(std::function<void(int)> cb) {
+    m_on_radar_chosen = std::move(cb);
+  }
   void SetRangeAutoControl(std::function<bool()> get_relevant,
                            std::function<bool()> get,
                            std::function<void(bool)> set);
@@ -351,6 +356,9 @@ class ControlsBody : public wxScrolledWindow {
   std::function<void(bool)> m_set_dock;
   std::function<bool()> m_get_fullscreen;
   std::function<void(bool)> m_set_fullscreen;
+  std::function<bool()> m_get_all_radars;
+  std::function<void(bool)> m_set_all_radars;
+  std::function<void(int)> m_on_radar_chosen;  // the radar selector's choice
   std::function<bool()> m_range_auto_relevant;
   std::function<bool()> m_get_range_auto;
   std::function<void(bool)> m_set_range_auto;
@@ -772,7 +780,10 @@ void ControlsBody::Rebuild() {
     sel->SetSelection(selected);
     sel->Bind(wxEVT_CHOICE, [this, sel](wxCommandEvent&) {
       int s = sel->GetSelection();
-      if (s != wxNOT_FOUND) SetRadarIndex(sel->GetItemData(s));
+      if (s == wxNOT_FOUND) return;
+      const int ri = sel->GetItemData(s);
+      SetRadarIndex(ri);
+      if (m_on_radar_chosen) m_on_radar_chosen(ri);
     });
     root->Add(sel, 0, wxEXPAND | wxALL, 4);
   }
@@ -934,7 +945,8 @@ void ControlsBody::FillViewSection(wxSizer* content) {
   // Where the radar picture appears. Independent toggles rather than one
   // exclusive choice: overlay and PPI can both be up, and "docked" is a
   // property of the PPI window rather than a third place to put the picture.
-  if (m_set_overlay || m_set_ppi || m_set_dock || m_set_fullscreen) {
+  if (m_set_overlay || m_set_ppi || m_set_dock || m_set_fullscreen ||
+      m_set_all_radars) {
     content->Add(new wxStaticText(this, wxID_ANY, _("Views")), 0,
                  wxLEFT | wxTOP, 4);
     auto* row = new wxBoxSizer(wxHORIZONTAL);
@@ -952,8 +964,13 @@ void ControlsBody::FillViewSection(wxSizer* content) {
     ThemedButton* fs =
         m_set_fullscreen ? add(_("Full screen"), m_set_fullscreen) : nullptr;
     if (fs) fs->SetToolTip(_("Fill this window's screen; Esc leaves"));
+    ThemedButton* all =
+        m_set_all_radars ? add(_("All radars"), m_set_all_radars) : nullptr;
+    if (all)
+      all->SetToolTip(_("Show every radar side by side instead of the one "
+                        "chosen at the top of this menu"));
     content->Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT, 2);
-    m_updaters.push_back([this, overlay, ppi, dock, fs]() {
+    m_updaters.push_back([this, overlay, ppi, dock, fs, all]() {
       if (overlay && m_get_overlay) overlay->SetValue(m_get_overlay());
       if (ppi) {
         if (m_get_ppi) ppi->SetValue(m_get_ppi());
@@ -962,6 +979,7 @@ void ControlsBody::FillViewSection(wxSizer* content) {
       }
       if (dock && m_get_dock) dock->SetValue(m_get_dock());
       if (fs && m_get_fullscreen) fs->SetValue(m_get_fullscreen());
+      if (all && m_get_all_radars) all->SetValue(m_get_all_radars());
     });
   }
   // Orientation and threshold are per radar, so they name the radar they act
@@ -1140,6 +1158,13 @@ void ControlsBody::SetFullScreenControl(std::function<bool()> get,
                                          std::function<void(bool)> set) {
   m_get_fullscreen = std::move(get);
   m_set_fullscreen = std::move(set);
+  if (m_built) Rebuild();
+}
+
+void ControlsBody::SetAllRadarsControl(std::function<bool()> get,
+                                        std::function<void(bool)> set) {
+  m_get_all_radars = std::move(get);
+  m_set_all_radars = std::move(set);
   if (m_built) Rebuild();
 }
 
@@ -2153,6 +2178,15 @@ void ControlsPanel::SetDockControl(std::function<bool()> get,
 void ControlsPanel::SetFullScreenControl(std::function<bool()> get,
                                          std::function<void(bool)> set) {
   m_body->SetFullScreenControl(std::move(get), std::move(set));
+}
+
+void ControlsPanel::SetAllRadarsControl(std::function<bool()> get,
+                                        std::function<void(bool)> set) {
+  m_body->SetAllRadarsControl(std::move(get), std::move(set));
+}
+
+void ControlsPanel::SetRadarChosenCallback(std::function<void(int)> cb) {
+  m_body->SetRadarChosenCallback(std::move(cb));
 }
 
 void ControlsPanel::SetRangeAutoControl(std::function<bool()> get_relevant,

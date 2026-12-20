@@ -705,6 +705,13 @@ void mayara_pi::LoadConfig() {
   int windows = 1;
   cfg->Read("WindowsCount", &windows, 1);
   m_windows_count = windows < 1 ? 1 : windows;
+  cfg->Read("PpiAllRadars", &m_ppi_all_radars, false);
+  m_ppi_radar.clear();
+  for (int k = 0; k < 16; ++k) {
+    wxString id;
+    if (cfg->Read(wxString::Format("Win%d_radar", k), &id) && !id.IsEmpty())
+      m_ppi_radar[k] = id.ToStdString();
+  }
   LoadPalettes(cfg);
   long hs = 0, hto = 5, lvl = 0;
   bool cog = false;
@@ -1117,6 +1124,10 @@ void mayara_pi::SaveConfig() {
   if (!cfg) return;
   cfg->SetPath(kConfigGroup);
   cfg->Write("WindowsCount", m_windows_count);
+  cfg->Write("PpiAllRadars", m_ppi_all_radars);
+  for (const auto& kv : m_ppi_radar)
+    cfg->Write(wxString::Format("Win%d_radar", kv.first),
+               wxString::FromUTF8(kv.second.c_str()));
   SavePalettes(cfg);
   cfg->Write("HeadingSource", static_cast<long>(m_diag.heading_source));
   cfg->Write("HeadingTimeout", static_cast<long>(m_diag.heading_timeout_s));
@@ -3522,6 +3533,21 @@ void mayara_pi::RebuildWindows() {
                             for (MayaraPpiWindow* w : m_windows)
                               if (w) w->ApplyPrefs();
                           });
+    const int win_no = static_cast<int>(m_windows.size());
+    win->SetRadarChoiceHandlers(
+        [this]() { return m_ppi_all_radars; },
+        [this](bool on) {
+          m_ppi_all_radars = on;
+          SaveConfig();
+        },
+        [this, win_no]() {
+          auto it = m_ppi_radar.find(win_no);
+          return it == m_ppi_radar.end() ? std::string() : it->second;
+        },
+        [this, win_no](const std::string& id) {
+          m_ppi_radar[win_no] = id;
+          SaveConfig();
+        });
     m_windows.push_back(win);
   }
   // Each window's own shown/hidden state, when it matches this rebuild;

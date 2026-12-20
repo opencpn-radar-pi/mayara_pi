@@ -190,7 +190,8 @@ MayaraPpiWindow::MayaraPpiWindow(wxWindow* parent, MayaraClient* client,
   m_grid = new wxPanel(this, wxID_ANY);
   for (int ri : radar_indices)
     m_radars.push_back(new RadarDisplayPanel(m_grid, client, ri));
-  BuildGrid();
+  m_chosen = m_radars.front();
+  ArrangePictures();
 
   // One control panel, bound to the focused radar (the first by default). It
   // floats over the pictures (not in the sizer) so it can pop up next to
@@ -251,7 +252,7 @@ MayaraPpiWindow::MayaraPpiWindow(wxWindow* parent, MayaraClient* client,
         HideControls();
         return;
       }
-      if (m_solo) BuildGrid();  // the popup doesn't solo the picture
+      if (m_solo && m_show_all) BuildGrid();  // the popup doesn't solo it
       controls->SetRadarIndex(p->RadarIndex());
       controls->SetSingleControl(id);
       PositionControlsTopRight();
@@ -268,7 +269,65 @@ MayaraPpiWindow::MayaraPpiWindow(wxWindow* parent, MayaraClient* client,
     HideControls();
     Layout();
   });
+  // The selector at the top of the controls switches the picture as well.
+  controls->SetRadarChosenCallback([this, controls](int ri) {
+    RadarDisplayPanel* p = PanelFor(ri);
+    if (!p) return;
+    if (!m_show_all) {
+      m_chosen = p;
+      if (m_radar_set && m_client) m_radar_set(m_client->RadarId(ri));
+    }
+    if (m_radars.size() > 1) SoloPicture(p);
+    if (controls->IsShown() && controls->SingleControl().empty())
+      PositionControls(p, /*allow_grow=*/false);
+  });
   WireZoneEditing();
+}
+
+RadarDisplayPanel* MayaraPpiWindow::PanelFor(int radar_index) {
+  for (RadarDisplayPanel* p : m_radars)
+    if (p->RadarIndex() == radar_index) return p;
+  return nullptr;
+}
+
+void MayaraPpiWindow::ArrangePictures() {
+  if (m_radars.size() > 1 && !m_show_all && m_chosen)
+    SoloPicture(m_chosen);
+  else
+    BuildGrid();
+}
+
+void MayaraPpiWindow::SetRadarChoiceHandlers(
+    std::function<bool()> get_all, std::function<void(bool)> set_all,
+    std::function<std::string()> get_radar,
+    std::function<void(const std::string&)> set_radar) {
+  m_all_set = std::move(set_all);
+  m_radar_set = std::move(set_radar);
+  if (m_radars.size() < 2) return;
+  m_show_all = get_all && get_all();
+  const std::string want = get_radar ? get_radar() : std::string();
+  for (RadarDisplayPanel* p : m_radars)
+    if (m_client && !want.empty() && m_client->RadarId(p->RadarIndex()) == want)
+      m_chosen = p;
+  if (m_controls) {
+    m_controls->SetRadarIndex(m_chosen->RadarIndex());
+    m_controls->SetAllRadarsControl(
+        [this]() { return m_show_all; },
+        [this](bool on) {
+          m_show_all = on;
+          if (m_all_set) m_all_set(on);
+          // Leaving the grid keeps the radar the menu is on.
+          if (!on) {
+            m_chosen = FocusedPanel();
+            if (m_radar_set && m_client && m_chosen)
+              m_radar_set(m_client->RadarId(m_chosen->RadarIndex()));
+          }
+          // The open menu keeps its picture soloed either way; the grid
+          // comes back when it closes.
+          if (!(m_controls && m_controls->IsShown())) ArrangePictures();
+        });
+  }
+  if (!(m_controls && m_controls->IsShown())) ArrangePictures();
 }
 
 wxWindow* MayaraPpiWindow::HostWindow() {
@@ -526,7 +585,7 @@ void MayaraPpiWindow::PositionControls(RadarDisplayPanel* focused,
 void MayaraPpiWindow::HideControls() {
   if (m_controls) m_controls->Hide();
   for (RadarDisplayPanel* p : m_radars) p->SetObscuredRight(0);
-  if (m_solo) BuildGrid();
+  if (m_solo) ArrangePictures();
   if (m_grew) {  // undo any widening the menu caused
     SetWindowRect(m_pre_grow);
     m_grew = false;
