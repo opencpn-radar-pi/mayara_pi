@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **rendering:** follow the server's spoke processing method (#152) ([PR #152](https://github.com/opencpn-radar-pi/mayara_pi/pull/152))
 - **controls:** show and edit every angle in degrees, with a touch slider (#154) ([PR #154](https://github.com/opencpn-radar-pi/mayara_pi/pull/154))
 
+### Changed
+
+- **rendering:** draw zones and VRM/EBL without a graphics context (#153) ([PR #153](https://github.com/opencpn-radar-pi/mayara_pi/pull/153))
+
 ### Fixed
 
 - **windows:** cover IXWebSocket with the old-runtime mutex opt-out (#150) ([PR #150](https://github.com/opencpn-radar-pi/mayara_pi/pull/150))
