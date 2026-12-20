@@ -49,13 +49,14 @@ double AngleScale::Snap(double deg) const {
 
 double AngleScale::Wrap(double deg) const {
   if (!std::isfinite(deg)) return Snap(0.0);
+  // Already in range: keep it as it came. On -180..180 both ends are the same
+  // direction, and wrapping would turn a server's +180 into -180.
+  if (deg >= lo && deg <= hi) return Snap(deg);
   if (hi - lo >= 360.0 - 1e-9) {
     // Bring it into [lo, lo + 360) with one bounded step, whatever its size.
     double d = std::fmod(deg - lo, 360.0);
     if (d < 0) d += 360.0;
     deg = lo + d;
-    // On a range that ends a full turn up (-180..180), the top is the same
-    // direction as the bottom; prefer the value as it came if it was the top.
   }
   return Snap(deg);
 }

@@ -9,6 +9,7 @@
 #include <wx/dcbuffer.h>
 #include <wx/display.h>
 #include <wx/popupwin.h>
+#include <wx/time.h>
 #include <wx/timer.h>
 
 namespace {
@@ -50,6 +51,9 @@ class AnglePopup : public wxPopupTransientWindow {
     Bind(wxEVT_LEFT_UP, &AnglePopup::OnLeftUp, this);
     Bind(wxEVT_MOTION, &AnglePopup::OnMotion, this);
     Bind(wxEVT_MOUSEWHEEL, &AnglePopup::OnWheel, this);
+    // Keys normally reach the field, which forwards them (see HandleKey), but
+    // where the platform does give the popup focus they arrive here.
+    Bind(wxEVT_KEY_DOWN, [this](wxKeyEvent& e) { HandleKey(e); });
     m_watch.SetOwner(this, kWatchTimer);
     m_repeat.SetOwner(this, kRepeatTimer);
     Bind(wxEVT_TIMER, &AnglePopup::OnWatch, this, kWatchTimer);
@@ -457,7 +461,16 @@ AngleField::AngleField(wxWindow* parent, const MayaraTheme& theme,
   Bind(wxEVT_PAINT, &AngleField::OnPaint, this);
   // On LEFT_UP, like ThemedChoice: opening on the press left the popup to read
   // that same press's release as a tap on whatever lay under the pointer.
-  Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent&) { m_pressed_here = true; });
+  Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent&) {
+    m_pressed_here = true;
+    // A press here that closes the slider must not reopen it on release: that
+    // is the case while the slider is still open, or when the slider's own
+    // watch closed it a moment ago for this same press. Any other press is a
+    // fresh tap, so a stale suppression from a press elsewhere is dropped.
+    const long long now = wxGetLocalTimeMillis().GetValue();
+    m_suppress_next_open =
+        m_popup != nullptr || now - m_closed_by_press_ms < 300;
+  });
   Bind(wxEVT_LEFT_UP, &AngleField::OnClick, this);
   Bind(wxEVT_LEAVE_WINDOW, [this](wxMouseEvent& e) {
     m_pressed_here = false;
@@ -489,7 +502,7 @@ wxString AngleField::Format(double deg) const {
 }
 
 void AngleField::SetDegrees(double deg) {
-  if (m_popup) return;
+  if (m_popup || m_pending_sends > 0) return;
   const double v = m_scale.Wrap(deg);
   if (v == m_deg) return;
   m_deg = v;
@@ -499,14 +512,18 @@ void AngleField::SetDegrees(double deg) {
 void AngleField::SetReadOnly(bool ro) {
   if (ro == m_read_only) return;
   m_read_only = ro;
-  if (ro && m_popup) m_popup->Close(true);
+  // Not kept: whatever made the field read-only (Auto, an edit ending) was not
+  // the user settling on the value under the thumb.
+  if (ro && m_popup) m_popup->Close(false);
   Refresh();
 }
 
 void AngleField::Send(const wxEventType& type) {
   // Deferred: a handler may rebuild the panel, which destroys this control;
   // wx drops pending calls for a window that is deleted first.
+  ++m_pending_sends;
   CallAfter([this, type]() {
+    --m_pending_sends;
     wxCommandEvent e(type, GetId());
     e.SetEventObject(this);
     ProcessWindowEvent(e);
@@ -521,7 +538,8 @@ void AngleField::PopupMoved(double deg) {
 
 void AngleField::PopupClosed(bool keep, bool reopen_suppressed) {
   m_popup = nullptr;
-  if (reopen_suppressed) m_suppress_next_open = true;
+  if (reopen_suppressed)
+    m_closed_by_press_ms = wxGetLocalTimeMillis().GetValue();
   if (!keep && m_deg != m_before) {
     m_deg = m_before;
     Send(wxEVT_SLIDER);  // live listeners follow the value back
@@ -544,15 +562,13 @@ void AngleField::OnClick(wxMouseEvent&) {
   m_pressed_here = false;
   SetFocus();
   if (m_suppress_next_open) {
-    // The release of the press that closed the slider: not a new tap.
+    // The release of the press that closed the slider (or is closing it, if
+    // its watch has not run yet): not a new tap.
     m_suppress_next_open = false;
+    if (m_popup) m_popup->Close(true);
     return;
   }
-  if (!fire) return;
-  if (m_popup)
-    m_popup->Close(true);
-  else
-    Open();
+  if (fire && !m_popup) Open();
 }
 
 void AngleField::OnKeyDown(wxKeyEvent& e) {

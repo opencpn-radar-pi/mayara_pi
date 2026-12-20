@@ -59,6 +59,12 @@ class AngleField : public wxControl {
   bool m_read_only = false;
   bool m_pressed_here = false;
   bool m_suppress_next_open = false;
+  // When a press outside closed the slider (ms, wxGetLocalTimeMillis), so a
+  // press on the field right after counts as that same press.
+  long long m_closed_by_press_ms = 0;
+  // Events queued by Send() and not yet delivered. While any are, the value
+  // they report must not be overwritten by a refresh from the model.
+  int m_pending_sends = 0;
   AnglePopup* m_popup = nullptr;
 };
 

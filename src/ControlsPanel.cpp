@@ -1625,29 +1625,39 @@ void ControlsBody::AddAngle(wxSizer* outer, const ControlDef& def) {
 
   const std::string id = def.id;
   const bool has_auto = def.hasAuto;
-  field->Bind(wxEVT_TEXT_ENTER, [this, id, has_auto, field](wxCommandEvent&) {
+  // What was last sent, until the radar echoes it or a few seconds pass. The
+  // model is not touched: it holds what the radar said, and a refused PUT must
+  // not leave a value there that it never took. Meanwhile the field keeps
+  // showing the sent value instead of snapping back for the round trip; if it
+  // never arrives the field falls back to the radar's, so choosing the same
+  // angle again is a change again and is sent again.
+  struct Pending {
+    bool on = false;
+    double rad = 0;
+    std::chrono::steady_clock::time_point until;
+  };
+  auto pending = std::make_shared<Pending>();
+  field->Bind(wxEVT_TEXT_ENTER,
+              [this, id, has_auto, field, pending](wxCommandEvent&) {
     if (m_rebuilding || !controls()) return;
     const double rad = DegToRad(field->GetDegrees());
     Set(id, BodyValueAuto(rad, has_auto, false));
-    // Show what was sent until the radar answers, as a guard zone's Save does:
-    // the PUT is asynchronous, and the next refresh would otherwise put the
-    // old value back for the length of the round trip.
-    ControlValue local = controls()->Value(id);
-    local.value = rad;
-    if (has_auto) {
-      local.has_auto = true;
-      local.auto_ = false;
-    }
-    controls()->SetValue(id, local);
+    pending->on = true;
+    pending->rad = rad;
+    pending->until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
   });
   if (autobtn)
     autobtn->Bind(wxEVT_TOGGLEBUTTON, [this, id, autobtn](wxCommandEvent&) {
       Set(id, BodyAuto(autobtn->GetValue()));
     });
 
-  m_updaters.push_back([this, id, field, autobtn]() {
+  m_updaters.push_back([this, id, field, autobtn, pending]() {
     const ControlValue v = controls()->Value(id);
-    field->SetDegrees(RadToDeg(v.value));
+    if (pending->on &&
+        (std::fabs(v.value - pending->rad) < 1e-6 ||
+         std::chrono::steady_clock::now() > pending->until))
+      pending->on = false;
+    if (!pending->on) field->SetDegrees(RadToDeg(v.value));
     if (autobtn) {
       autobtn->SetValue(v.auto_);
       field->SetReadOnly(v.auto_);

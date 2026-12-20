@@ -84,6 +84,8 @@ TEST_CASE("AngleScale: Snap rounds to steps and stays in range") {
 TEST_CASE("AngleScale: Wrap brings any direction into a full-turn range") {
   AngleScale s;  // -180..180
   CHECK(s.Wrap(350.0) == -10.0);
+  CHECK(s.Wrap(180.0) == 180.0);  // in range: an end stays the end it is
+  CHECK(s.Wrap(-180.0) == -180.0);
   CHECK(s.Wrap(-190.0) == 170.0);
   CHECK(s.Wrap(720.0 + 45.0) == 45.0);
   CHECK(s.Wrap(-1e9) >= -180.0);
