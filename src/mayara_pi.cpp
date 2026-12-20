@@ -2468,8 +2468,8 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
   // than let the spinner reach it, an override that's off (unchecked) is how
   // the user gets back to OpenCPN's own default size.
   const int kMinMenuFontPt = 7;
-  const int default_pt = wxSystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT)
-                             .GetPointSize();
+  const int default_pt =
+      PointSizeOf(wxSystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT));
   auto* cb_font =
       new wxCheckBox(dpage, wxID_ANY, _("Override menu font size"));
   cb_font->SetValue(m_menu_font_pt > 0);

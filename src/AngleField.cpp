@@ -366,7 +366,7 @@ class AnglePopup : public wxPopupTransientWindow {
     // caret, so it is plain that Enter will take them.
     {
       wxFont big = base;
-      big.SetPointSize(std::max(14, base.GetPointSize() * 2));
+      SetPointSizeOf(big, std::max(14, PointSizeOf(base) * 2));
       big.MakeBold();
       dc.SetFont(big);
       const wxString s = m_typed.empty()
@@ -380,7 +380,7 @@ class AnglePopup : public wxPopupTransientWindow {
     }
 
     wxFont mid = base;
-    mid.SetPointSize(std::max(11, base.GetPointSize() * 3 / 2));
+    SetPointSizeOf(mid, std::max(11, PointSizeOf(base) * 3 / 2));
     mid.MakeBold();
     dc.SetFont(mid);
     DrawButton(dc, PlusRect(), "+", m_press == kPlus);
@@ -453,7 +453,7 @@ AngleField::AngleField(wxWindow* parent, const MayaraTheme& theme,
   SetBackgroundStyle(wxBG_STYLE_PAINT);
   if (theme.menu_font_pt > 0) {
     wxFont f = GetFont();
-    f.SetPointSize(theme.menu_font_pt);
+    SetPointSizeOf(f, theme.menu_font_pt);
     SetFont(f);
   }
   m_deg = m_scale.Snap(0.0);

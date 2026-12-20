@@ -363,7 +363,10 @@ the rasterizer instead -- and is inert on every other platform. The local
 mayara-server is not offered there: Android has no server build, and apps may
 not start downloaded executables. The plugin needs OpenCPN 5.14 or later,
 the first release with plugin API 1.21 (5.12 stops at 1.20); without it the
-plugin does not load at all.
+plugin does not load at all. Tested in OpenCPN 5.14.2 from Google Play on an
+Android 14 emulator: wxQt there fills very large circles even with a
+transparent brush (range rings are drawn as polylines), and its fonts are
+sized in pixels, so font sizes go through `PointSizeOf`/`SetPointSizeOf`.
 
 ## Radars that skip angles
 

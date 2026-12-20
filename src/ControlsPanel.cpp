@@ -149,9 +149,9 @@ void ThemeWindow(wxWindow* w, const MayaraTheme& t) {
   // Rebuild() (which most children inherit from at construction, already
   // correctly sized): resizes whatever font a widget already has -- weight,
   // e.g. the bold section headers, survives since only the point size changes.
-  if (t.menu_font_pt > 0 && w->GetFont().GetPointSize() != t.menu_font_pt) {
+  if (t.menu_font_pt > 0 && PointSizeOf(w->GetFont()) != t.menu_font_pt) {
     wxFont f = w->GetFont();
-    f.SetPointSize(t.menu_font_pt);
+    SetPointSizeOf(f, t.menu_font_pt);
     w->SetFont(f);
   }
   for (wxWindow* c : w->GetChildren()) ThemeWindow(c, t);
@@ -663,7 +663,7 @@ void ControlsBody::Rebuild() {
   // controls instead take m_theme directly and size themselves against it.
   if (m_theme.menu_font_pt > 0) {
     wxFont f = GetFont();
-    f.SetPointSize(m_theme.menu_font_pt);
+    SetPointSizeOf(f, m_theme.menu_font_pt);
     SetFont(f);
   } else {
     SetFont(wxSystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT));

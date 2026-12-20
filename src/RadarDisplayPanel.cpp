@@ -30,6 +30,29 @@ enum { kRadarTimerId = wxID_HIGHEST + 10 };
 
 namespace {
 
+// An unfilled circle. wxQt on Android fills a circle much larger than the
+// window even with a transparent brush, so the range rings -- which reach
+// past the window edge -- covered the whole picture in grey. A polyline has
+// nothing to fill; elsewhere DrawCircle is kept as it was.
+void StrokeCircle(wxDC& dc, int cx, int cy, int r) {
+#ifdef __WXQT__
+  if (r <= 0) return;
+  // One segment per ~6 px of circumference: round to the eye.
+  const int n = std::max(24, std::min(720, r));
+  std::vector<wxPoint> pts(static_cast<size_t>(n) + 1);
+  for (int i = 0; i <= n; ++i) {
+    const double a = 2 * M_PI * i / n;
+    pts[static_cast<size_t>(i)] =
+        wxPoint(cx + static_cast<int>(std::lround(r * std::cos(a))),
+                cy + static_cast<int>(std::lround(r * std::sin(a))));
+  }
+  dc.DrawLines(static_cast<int>(pts.size()), pts.data());
+#else
+  dc.DrawCircle(cx, cy, r);
+#endif
+}
+
+
 wxString PowerLabel(RadarControls* controls, int value) {
   if (controls)
     for (const auto& d : controls->Schema())
@@ -107,7 +130,7 @@ void DrawGauge(wxDC& dc, const wxWindow* win, wxPoint c,
     }
   }
   wxFont f = dc.GetFont();
-  f.SetPointSize(8);
+  SetPointSizeOf(f, 8);
   dc.SetFont(f);
   dc.SetTextForeground(ink);
   wxCoord tw, th;
@@ -333,7 +356,7 @@ void RadarDisplayPanel::DrawIconBar(wxDC& dc, const wxSize& sz) {
   // centred in the cell so it reads as part of the icon.
   auto caption = [&](int i, const wxString& text, const wxColour& col) {
     wxFont f = dc.GetFont();
-    f.SetPointSize(6);
+    SetPointSizeOf(f, 6);
     dc.SetFont(f);
     dc.SetTextForeground(col);
     wxCoord tw, th;
@@ -392,7 +415,7 @@ void RadarDisplayPanel::DrawIconBar(wxDC& dc, const wxSize& sz) {
     dc.DrawLine(c.x, c.y, c.x + FromDIP(8), c.y - FromDIP(5));
     if (armed) {
       wxFont f = dc.GetFont();
-      f.SetPointSize(8);
+      SetPointSizeOf(f, 8);
       f.MakeBold();
       dc.SetFont(f);
       dc.SetTextForeground(col);
@@ -439,14 +462,14 @@ void RadarDisplayPanel::DrawLozenges(wxDC& dc, const wxSize& sz) {
         rcur > 0 ? FormatRange(rcur, rmetric) : wxString();
     if (!rrlabel.IsEmpty()) {
       wxFont big = GetFont();
-      big.SetPointSize(big.GetPointSize() + 2);
+      SetPointSizeOf(big, PointSizeOf(big) + 2);
       dc.SetFont(big);
       wxCoord tw, th;
       dc.GetTextExtent(rrlabel, &tw, &th);
       dc.SetFont(GetFont());
-      const int w = std::max<int>(tw + 18, 60);
-      const int h = 26 + (th + 12) + 26;
-      range_reserved = wxRect(10, (sz.y - h) / 2, w, h);
+      const int w = std::max<int>(tw + FromDIP(18), FromDIP(60));
+      const int h = FromDIP(26) + (th + FromDIP(12)) + FromDIP(26);
+      range_reserved = wxRect(FromDIP(10), (sz.y - h) / 2, w, h);
     }
   }
 
@@ -467,7 +490,7 @@ void RadarDisplayPanel::DrawLozenges(wxDC& dc, const wxSize& sz) {
     // One size larger than the range-ring labels (which use the panel font).
     const wxFont base = GetFont();
     wxFont big = base;
-    big.SetPointSize(base.GetPointSize() + 2);
+    SetPointSizeOf(big, PointSizeOf(base) + 2);
     const wxFont& name_font = base;  // ("small" is a Windows macro)  // name line == ring-label size
 
     wxCoord tw, th, nw = 0, nh = 0;
@@ -639,26 +662,30 @@ void RadarDisplayPanel::DrawLozenges(wxDC& dc, const wxSize& sz) {
       cur > 0 ? FormatRange(cur, metric) : wxString();  // same as ring labels
   if (!rlabel.IsEmpty()) {
     wxFont big = GetFont();
-    big.SetPointSize(big.GetPointSize() + 2);  // one size up from ring labels
+    SetPointSizeOf(big, PointSizeOf(big) + 2);  // one size up from ring labels
     dc.SetFont(big);
     wxCoord tw, th;
     dc.GetTextExtent(rlabel, &tw, &th);
-    const int w = std::max<int>(tw + 18, 60);
-    const int plus_h = 26, minus_h = 26, val_h = th + 12;
+    // In DIPs like the rest of the panel (and the reserved space above): in
+    // raw pixels this came out a third of the size on a tablet, too small to
+    // hit with a finger.
+    const int w = std::max<int>(tw + FromDIP(18), FromDIP(60));
+    const int plus_h = FromDIP(26), minus_h = FromDIP(26),
+              val_h = th + FromDIP(12);
     const int h = plus_h + val_h + minus_h;
-    const int x = 10, y = (sz.y - h) / 2;
-    LozengeBg(dc, this, wxRect(x, y, w, h), 12, m_theme);
+    const int x = FromDIP(10), y = (sz.y - h) / 2;
+    LozengeBg(dc, this, wxRect(x, y, w, h), FromDIP(12), m_theme);
 
     const wxColour fg = m_theme.text;
-    const int cx = x + w / 2;
-    dc.SetPen(wxPen(fg, 2));
+    const int cx = x + w / 2, arm = FromDIP(7);
+    dc.SetPen(wxPen(fg, FromDIP(2)));
     // plus (top)
     const int pcy = y + plus_h / 2;
-    dc.DrawLine(cx - 7, pcy, cx + 7, pcy);
-    dc.DrawLine(cx, pcy - 7, cx, pcy + 7);
+    dc.DrawLine(cx - arm, pcy, cx + arm, pcy);
+    dc.DrawLine(cx, pcy - arm, cx, pcy + arm);
     // minus (bottom)
     const int mcy = y + plus_h + val_h + minus_h / 2;
-    dc.DrawLine(cx - 7, mcy, cx + 7, mcy);
+    dc.DrawLine(cx - arm, mcy, cx + arm, mcy);
     // value (middle)
     dc.SetTextForeground(fg);
     dc.DrawText(rlabel, x + (w - tw) / 2, y + plus_h + (val_h - th) / 2);
@@ -859,7 +886,7 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
     for (int i = 1; i <= rings; ++i) {
       const double rr = radius * i / rings * disp_zoom;
       if (rr > radius * 1.5) continue;  // ring past the picture when zoomed in
-      dc.DrawCircle(c.x, c.y, static_cast<int>(rr));
+      StrokeCircle(dc, c.x, c.y, static_cast<int>(rr));
       const wxString lbl = FormatRange(report_m * i / rings, metric);
       wxCoord tw, th;
       dc.GetTextExtent(lbl, &tw, &th);
@@ -876,7 +903,7 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
     const double er = g.spoke_m * geo;
     if (er <= radius * 1.45) {  // otherwise it is off-picture anyway
       dc.SetPen(wxPen(wxColour(200, 40, 40), 1));
-      dc.DrawCircle(c.x, c.y, static_cast<int>(er));
+      StrokeCircle(dc, c.x, c.y, static_cast<int>(er));
     }
   }
 
@@ -900,7 +927,7 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
       dc.SetPen(wxPen(green, 1));
       dc.SetTextForeground(green);
       wxFont f = dc.GetFont();
-      f.SetPointSize(std::max(7, f.GetPointSize() - 1));
+      SetPointSizeOf(f, std::max(7, PointSizeOf(f) - 1));
       dc.SetFont(f);
       for (int deg = 0; deg < 360; deg += 10) {
         const bool major = (deg % 30) == 0;
@@ -950,7 +977,7 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
     ArrayOfPlugIn_AIS_Targets* arr = GetAISTargetArray();
     if (arr) {
       wxFont label_font = dc.GetFont();
-      label_font.SetPointSize(std::max(7, label_font.GetPointSize() - 2));
+      SetPointSizeOf(label_font, std::max(7, PointSizeOf(label_font) - 2));
       dc.SetFont(label_font);
       // OpenCPN's AIS palette (matches the active colour scheme).
       auto gcol = [](const char* name, const wxColour& fallback) {
@@ -1042,7 +1069,7 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
     std::vector<RadarTarget> targets = m_client->TargetsAt(m_index);
     if (!targets.empty()) {
       wxFont label_font = dc.GetFont();
-      label_font.SetPointSize(std::max(7, label_font.GetPointSize() - 2));
+      SetPointSizeOf(label_font, std::max(7, PointSizeOf(label_font) - 2));
       dc.SetFont(label_font);
       auto gcol = [](const char* name, const wxColour& fallback) {
         wxColour col;
@@ -1241,7 +1268,7 @@ Rgba ToRgba(const wxColour& c, int alpha = -1) {
 
 wxFont RadarDisplayPanel::VrmEblFont() const {
   wxFont f = GetFont();
-  f.SetPointSize(std::max(7, f.GetPointSize() - 1));
+  SetPointSizeOf(f, std::max(7, PointSizeOf(f) - 1));
   f.MakeBold();
   return f;
 }
@@ -1388,7 +1415,7 @@ void RadarDisplayPanel::DrawCursorChip(wxDC& dc, const PpiGeometry& g,
                                        double brg, double dist,
                                        const wxColour& col) {
   wxFont f = GetFont();
-  f.SetPointSize(std::max(7, f.GetPointSize() - 1));
+  SetPointSizeOf(f, std::max(7, PointSizeOf(f) - 1));
   dc.SetFont(f);
   wxString txt = wxString::Format(L"%03.0f°T  %s", brg,
                                   FormatRange(dist, g.metric));

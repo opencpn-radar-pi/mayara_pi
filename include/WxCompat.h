@@ -10,8 +10,13 @@
 #define MAYARA_WX_COMPAT_H_
 
 #include <wx/display.h>
+#include <wx/font.h>
+#include <wx/gdicmn.h>
 #include <wx/version.h>
 #include <wx/window.h>
+
+#include <algorithm>
+#include <cmath>
 
 // FromDIP() arrived with wx 3.1.1 (the 3.1.0 snapshot above lacks it).
 #if wxCHECK_VERSION(3, 1, 1)
@@ -71,6 +76,31 @@ inline T DipOf(const wxWindow* w, const T& v) {
 inline unsigned DisplayIndexOf(const wxWindow* w) {
   const int i = wxDisplay::GetFromWindow(w);
   return i == wxNOT_FOUND ? 0u : static_cast<unsigned>(i);
+}
+
+// A font's size in points. wxQt on Android hands out fonts defined in pixels,
+// whose GetPointSize() is -1: "one size up" from that set a 1 pt font, and
+// the PPI's labels came out as dots. Such a font's size is worked out from
+// its pixel height and the display's density instead. Elsewhere these are
+// just GetPointSize() and SetPointSize().
+inline int PointSizeOf(const wxFont& f) {
+  const int pt = f.GetPointSize();
+  if (pt > 0) return pt;
+  const int px = f.GetPixelSize().GetHeight();
+  const int ppi = wxGetDisplayPPI().y;
+  if (px <= 0 || ppi <= 0) return 10;
+  return std::max(1, static_cast<int>(std::lround(px * 72.0 / ppi)));
+}
+
+// Sets it, in pixels when that is how the font is defined.
+inline void SetPointSizeOf(wxFont& f, int pt) {
+  const int ppi = wxGetDisplayPPI().y;
+  if (f.GetPointSize() > 0 || ppi <= 0) {
+    f.SetPointSize(pt);
+    return;
+  }
+  f.SetPixelSize(
+      wxSize(0, std::max(1, static_cast<int>(std::lround(pt * ppi / 72.0)))));
 }
 
 #endif  // MAYARA_WX_COMPAT_H_

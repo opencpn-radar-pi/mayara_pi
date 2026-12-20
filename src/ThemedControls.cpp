@@ -315,7 +315,7 @@ ThemedButton::ThemedButton(wxWindow* parent, const wxString& label,
   // font it will actually be painted in.
   if (theme.menu_font_pt > 0) {
     wxFont f = GetFont();
-    f.SetPointSize(theme.menu_font_pt);
+    SetPointSizeOf(f, theme.menu_font_pt);
     SetFont(f);
   }
   SetLabel(label);  // sets the min size from the text; see below
@@ -408,7 +408,7 @@ ThemedSlider::ThemedSlider(wxWindow* parent, const MayaraTheme& theme)
   SetBackgroundStyle(wxBG_STYLE_PAINT);
   if (theme.menu_font_pt > 0) {
     wxFont f = GetFont();
-    f.SetPointSize(theme.menu_font_pt);
+    SetPointSizeOf(f, theme.menu_font_pt);
     SetFont(f);
   }
   SetMinSize(wxSize(FromDIP(90), FromDIP(24)));
@@ -487,7 +487,7 @@ ThemedChoice::ThemedChoice(wxWindow* parent, const MayaraTheme& theme)
   // text against the window's current font.
   if (theme.menu_font_pt > 0) {
     wxFont f = GetFont();
-    f.SetPointSize(theme.menu_font_pt);
+    SetPointSizeOf(f, theme.menu_font_pt);
     SetFont(f);
   }
   SetMinSize(wxSize(FromDIP(60), FromDIP(26)));
