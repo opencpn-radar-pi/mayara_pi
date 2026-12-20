@@ -286,8 +286,10 @@ class ThemedChoicePopup : public TransientPopup {
       // The button that's down now still owes a LEFT_UP somewhere -- if the
       // cursor is back over the anchor by then, that event reaches
       // ThemedChoice::OnClick() and would otherwise open a brand new popup
-      // for what the user experiences as one continuous press.
-      m_reopen_suppressed = true;
+      // for what the user experiences as one continuous press. A tap that
+      // has already been released owes nothing, and suppressing then would
+      // swallow the next real tap on the anchor.
+      m_reopen_suppressed = wxGetMouseState().LeftIsDown();
       DismissAndNotify();
     }
   }

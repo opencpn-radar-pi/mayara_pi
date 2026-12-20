@@ -1070,14 +1070,25 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
 
         dc.SetBrush(wxBrush(fill));
         dc.SetPen(wxPen(col_outline, 1));
+        LabelBox covers;  // what the marker covers, for the labels to avoid
         if (moving) {
           // Directional AIS "kite": long nose along COG, base astern. Class B
           // gets a notched back; Class A a flat back.
           const int back = t->Class == 1 ? 1 : 6;
           wxPoint kite[4] = {rot(-5, 6), rot(0, -13), rot(5, 6), rot(0, back)};
           dc.DrawPolygon(4, kite);
+          int x0 = kite[0].x, x1 = x0, y0 = kite[0].y, y1 = y0;
+          for (const wxPoint& k : kite) {
+            x0 = std::min(x0, k.x);
+            x1 = std::max(x1, k.x);
+            y0 = std::min(y0, k.y);
+            y1 = std::max(y1, k.y);
+          }
+          covers = {x0 - 1, y0 - 1, x1 - x0 + 3, y1 - y0 + 3};  // + outline
         } else {
-          FillCircle(dc, p, FromDIP(5));  // stationary/anchored target
+          const int rr = FromDIP(5);
+          FillCircle(dc, p, rr);  // stationary/anchored target
+          covers = {p.x - rr - 1, p.y - rr - 1, 2 * rr + 3, 2 * rr + 3};
         }
 
         // Label: ship name (or MMSI), plus COG/SOG when moving.
@@ -1099,7 +1110,7 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
         // Danger first, then named ships, then moving ones; nearest first
         // within each.
         const double rank = danger ? 0 : (named ? 1 : 3) + (moving ? 0 : 1);
-        reqs.push_back({p.x, p.y, w, h, rank * 1e6 + rng_m});
+        reqs.push_back({p.x, p.y, w, h, rank * 1e6 + rng_m, covers});
         labels.push_back(lab);
         delete t;  // core allocates fresh copies per call
       }

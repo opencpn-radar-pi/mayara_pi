@@ -27,6 +27,9 @@ struct LabelRequest {
   int w = 0, h = 0;    // the label's size
   // Lower goes first: it gets the better spot, and is the last to be dropped.
   double priority = 0;
+  // What the marker covers, when it reaches further than marker_r: a ship's
+  // marker is long along its course. Empty takes the marker_r square.
+  LabelBox marker;
 };
 
 struct LabelPlacement {
@@ -35,8 +38,9 @@ struct LabelPlacement {
 };
 
 // One placement per request, in the same order. `gap` is the clearance
-// between a marker's centre and its label; `marker_r` is the half-size of
-// the square each marker is taken to occupy.
+// between a marker's centre and its label, at least, and always clear of the
+// marker itself; `marker_r` is the half-size of the square a marker without
+// its own box is taken to occupy.
 std::vector<LabelPlacement> PlaceLabels(const std::vector<LabelRequest>& reqs,
                                         int gap, int marker_r);
 

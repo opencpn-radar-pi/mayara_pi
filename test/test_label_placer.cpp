@@ -57,4 +57,16 @@ TEST_CASE("LabelPlacer: an empty label takes no room") {
   CHECK(p[1].placed);
 }
 
+TEST_CASE("LabelPlacer: a label clears its ship's long marker") {
+  // The kite's nose reaches 11 px right and 7 px down of the centre: the
+  // label goes past it rather than over it, still below right.
+  LabelRequest r{100, 100, 40, 10, 0};
+  r.marker = {95, 92, 17, 16};  // x 95..111, y 92..107
+  const auto p = PlaceLabels({r}, 8, 5);
+  REQUIRE(p[0].placed);
+  CHECK(p[0].x == 112);
+  CHECK(p[0].y == 104);
+  CHECK_FALSE(LabelBox({p[0].x, p[0].y, 40, 10}).Overlaps(r.marker));
+}
+
 }  // TEST_SUITE

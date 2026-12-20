@@ -286,7 +286,32 @@ struct GlOverlay::Impl {
 
   // Saved by Begin(), put back by End().
   GLint program = 0, array_buffer = 0, texture = 0;
-  GLint attrib_on[2] = {0, 0};
+  // The two attributes the overlay points at its own vertices, as they were:
+  // everything glVertexAttribPointer sets, to be set back.
+  struct Attrib {
+    GLint on = 0, size = 4, type = GL_FLOAT, normalized = 0, stride = 0,
+          buffer = 0;
+    GLvoid* pointer = nullptr;
+    void Save(GLuint i) {
+      glGetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &on);
+      glGetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_SIZE, &size);
+      glGetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_TYPE, &type);
+      glGetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &normalized);
+      glGetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &stride);
+      glGetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &buffer);
+      glGetVertexAttribPointerv(i, GL_VERTEX_ATTRIB_ARRAY_POINTER, &pointer);
+    }
+    void Restore(GLuint i) const {
+      glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(buffer));
+      glVertexAttribPointer(i, size, static_cast<GLenum>(type),
+                            normalized ? GL_TRUE : GL_FALSE, stride, pointer);
+      if (on)
+        glEnableVertexAttribArray(i);
+      else
+        glDisableVertexAttribArray(i);
+    }
+  };
+  Attrib attrib[2];
   GLboolean blend = GL_FALSE;
 
   void Choose() {
@@ -384,12 +409,10 @@ bool GlOverlay::Begin(int width, int height) {
     m->coloured.mvp_set = false;
     glGetIntegerv(GL_CURRENT_PROGRAM, &m->program);
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &m->array_buffer);
+    m->attrib[0].Save(kPosAttrib);
+    m->attrib[1].Save(kUvAttrib);
     // Vertices come from client memory, which a bound buffer would hijack.
     glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glGetVertexAttribiv(kPosAttrib, GL_VERTEX_ATTRIB_ARRAY_ENABLED,
-                        &m->attrib_on[0]);
-    glGetVertexAttribiv(kUvAttrib, GL_VERTEX_ATTRIB_ARRAY_ENABLED,
-                        &m->attrib_on[1]);
   }
 #if !defined(USE_ANDROID_GLES2)
   else {
@@ -404,14 +427,8 @@ bool GlOverlay::Begin(int width, int height) {
 
 void GlOverlay::End() {
   if (m->mode == Impl::kShaders) {
-    if (m->attrib_on[0])
-      glEnableVertexAttribArray(kPosAttrib);
-    else
-      glDisableVertexAttribArray(kPosAttrib);
-    if (m->attrib_on[1])
-      glEnableVertexAttribArray(kUvAttrib);
-    else
-      glDisableVertexAttribArray(kUvAttrib);
+    m->attrib[0].Restore(kPosAttrib);
+    m->attrib[1].Restore(kUvAttrib);
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(m->array_buffer));
     glUseProgram(static_cast<GLuint>(m->program));
   }
