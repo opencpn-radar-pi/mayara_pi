@@ -782,8 +782,12 @@ void ControlsBody::Rebuild() {
       int s = sel->GetSelection();
       if (s == wxNOT_FOUND) return;
       const int ri = sel->GetItemData(s);
-      SetRadarIndex(ri);
-      if (m_on_radar_chosen) m_on_radar_chosen(ri);
+      // SetRadarIndex rebuilds the controls, destroying this selector and
+      // this handler with it: run the switch once the handler has returned.
+      CallAfter([this, ri]() {
+        SetRadarIndex(ri);
+        if (m_on_radar_chosen) m_on_radar_chosen(ri);
+      });
     });
     root->Add(sel, 0, wxEXPAND | wxALL, 4);
   }

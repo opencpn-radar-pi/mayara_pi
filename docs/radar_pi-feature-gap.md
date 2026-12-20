@@ -124,7 +124,7 @@ fixed server-side once the two endpoints were compared.
 - **Which radar a PPI window shows** — one at a time by default: the radar
   chosen in the selector at the top of its controls, remembered per window by
   radar id. The View section's "All radars" puts every radar the window hosts
-  side by side instead. A server with several radars (a dual-range Furuno
+  side by side instead, also remembered per window. A server with several radars (a dual-range Furuno
   counts as two) used to fill the window with a grid of all of them, with no
   way to choose.
 - **Range Auto** — done, per radar rather than per canvas or a single global

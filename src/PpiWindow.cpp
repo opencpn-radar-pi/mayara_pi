@@ -6,6 +6,7 @@
 #include "WxCompat.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cmath>
 #include <string>
@@ -117,9 +118,10 @@ class DockGrip : public wxWindow {
 
   void OnMotion(wxMouseEvent& e) {
     if (!m_dragging || !e.LeftIsDown()) return;
-    const long now = wxGetLocalTimeMillis().ToLong();
-    if (now - m_last_ms < 60) return;  // a relayout per pixel is too many
-    m_last_ms = now;
+    const auto now = std::chrono::steady_clock::now();
+    if (now - m_last_move < std::chrono::milliseconds(60))
+      return;  // a relayout per pixel is too many
+    m_last_move = now;
     Apply(ClientToScreen(e.GetPosition()).x);
   }
 
@@ -172,7 +174,7 @@ class DockGrip : public wxWindow {
   wxColour m_bg = wxColour(90, 90, 96), m_ink = wxColour(230, 230, 235);
   bool m_dragging = false;
   int m_start_x = 0, m_start_w = 0, m_applied_w = 0;
-  long m_last_ms = 0;
+  std::chrono::steady_clock::time_point m_last_move{};
 };
 
 }  // namespace

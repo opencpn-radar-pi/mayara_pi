@@ -306,8 +306,9 @@ class mayara_pi : public opencpn_plugin_121 {
   // 8 radars with m_windows_count = 2 => 4 radars per window. Persisted.
   int m_windows_count = 1;
   // A window with several radars shows one, chosen per window (by radar id,
-  // keyed by window number), unless all are asked for. Persisted.
-  bool m_ppi_all_radars = false;
+  // keyed by window number), unless that window asks for all of them: the
+  // window numbers that do. Both persisted.
+  std::set<int> m_ppi_all_radars;
   std::map<int, std::string> m_ppi_radar;
   // Per-radar orientation (0 head-up, 1 north-up, 2 course-up), keyed by radar
   // id. Persisted.

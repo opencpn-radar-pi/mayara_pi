@@ -50,12 +50,16 @@ export NDK_HOME
 echo "Using NDK $NDK_HOME"
 ls "${ANDROID_HOME:-/nonexistent}/ndk" || true
 
-# Prebuilt wxQt and Qt for Android, as the FE2 scripts fetch them.
+# Prebuilt wxQt and Qt for Android, as the FE2 scripts fetch them, but from a
+# fixed commit (master's head since 2023-09) rather than whatever master is, so
+# the same plugin revision always builds against the same libraries.
+ocpn_android_common=0bb3fe2ac79c25ed1a2d7943732203c2a4010035
 if [ ! -d OCPNAndroidCommon-master ]; then
-  wget -q https://github.com/bdbcat/OCPNAndroidCommon/archive/master.zip \
-    -O OCPNAndroidCommon-master.zip
-  unzip -qq -o OCPNAndroidCommon-master.zip
-  rm -f OCPNAndroidCommon-master.zip
+  wget -q "https://github.com/bdbcat/OCPNAndroidCommon/archive/$ocpn_android_common.zip" \
+    -O OCPNAndroidCommon.zip
+  unzip -qq -o OCPNAndroidCommon.zip
+  mv "OCPNAndroidCommon-$ocpn_android_common" OCPNAndroidCommon-master
+  rm -f OCPNAndroidCommon.zip
 fi
 
 sudo apt-get -q update
@@ -64,7 +68,7 @@ sudo apt-get -y -q install gettext
 # A tag or the default branch is a release build, anything else debug -- what
 # the FE2 scripts meant to do (their test of "$(BUILD_TYPE)" ran a command).
 if [ -z "${BUILD_TYPE:-}" ]; then
-  if [ -n "$(git tag --contains HEAD)" ] ||
+  if [ -n "$(git tag --points-at HEAD)" ] ||
     [ "$(git branch --show-current)" = "$(git remote show origin 2>/dev/null |
       sed -n 's/.*HEAD branch: //p')" ]; then
     BUILD_TYPE=Release

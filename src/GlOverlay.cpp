@@ -54,6 +54,18 @@
 #ifndef GL_TEXTURE0
 #define GL_TEXTURE0 0x84C0
 #endif
+#ifndef GL_BLEND_DST_RGB
+#define GL_BLEND_DST_RGB 0x80C8
+#endif
+#ifndef GL_BLEND_SRC_RGB
+#define GL_BLEND_SRC_RGB 0x80C9
+#endif
+#ifndef GL_BLEND_DST_ALPHA
+#define GL_BLEND_DST_ALPHA 0x80CA
+#endif
+#ifndef GL_BLEND_SRC_ALPHA
+#define GL_BLEND_SRC_ALPHA 0x80CB
+#endif
 #ifndef GL_VERTEX_ATTRIB_ARRAY_ENABLED
 #define GL_VERTEX_ATTRIB_ARRAY_ENABLED 0x8622
 #endif
@@ -111,6 +123,7 @@ struct GlFunctions {
   void(APIENTRY* DisableVertexAttribArray)(GLuint);
   void(APIENTRY* GetVertexAttribiv)(GLuint, GLenum, GLint*);
   void(APIENTRY* GetVertexAttribPointerv)(GLuint, GLenum, GLvoid**);
+  void(APIENTRY* BlendFuncSeparate)(GLenum, GLenum, GLenum, GLenum);
   void(APIENTRY* BindBuffer)(GLenum, GLuint);
 };
 GlFunctions g_gl = {};
@@ -151,6 +164,7 @@ bool LoadGlFunctions() {
     ok &= Load(&g_gl.GetVertexAttribiv, "glGetVertexAttribiv");
     ok &= Load(&g_gl.GetVertexAttribPointerv, "glGetVertexAttribPointerv");
     ok &= Load(&g_gl.BindBuffer, "glBindBuffer");
+    ok &= Load(&g_gl.BlendFuncSeparate, "glBlendFuncSeparate");
     state = ok ? 1 : -1;
   }
   return state == 1;
@@ -182,6 +196,7 @@ bool LoadGlFunctions() {
 #define glGetVertexAttribiv g_gl.GetVertexAttribiv
 #define glGetVertexAttribPointerv g_gl.GetVertexAttribPointerv
 #define glBindBuffer g_gl.BindBuffer
+#define glBlendFuncSeparate g_gl.BlendFuncSeparate
 #else
 namespace {
 bool LoadGlFunctions() { return true; }
@@ -334,6 +349,17 @@ struct GlOverlay::Impl {
   };
   Attrib attrib[2];
   GLboolean blend = GL_FALSE;
+  // Shader path only; the fixed path pushes these with glPushAttrib.
+  GLint blend_src_rgb = GL_ONE, blend_dst_rgb = GL_ZERO,
+        blend_src_alpha = GL_ONE, blend_dst_alpha = GL_ZERO;
+  GLfloat line_width = 1.0f;
+
+  // A program built for a mode that is then not used would otherwise stay
+  // allocated for the context's life.
+  void Drop(Program& p) {
+    if (p.id) glDeleteProgram(p.id);
+    p = Program();
+  }
 
   void Choose() {
 #if defined(USE_ANDROID_GLES2)
@@ -341,12 +367,18 @@ struct GlOverlay::Impl {
                ? kShaders
                : kNone;
 #else
-    if (GlMajorVersion() >= 2 && LoadGlFunctions() &&
-        textured.Build(kTextureShader) && coloured.Build(kColourShader))
-      mode = kShaders;
-    else
-      mode = kFixed;
+    const bool can = GlMajorVersion() >= 2 && LoadGlFunctions();
+    mode = can && textured.Build(kTextureShader) &&
+                   coloured.Build(kColourShader)
+               ? kShaders
+               : kFixed;
 #endif
+    // A program is only built once the functions loaded, so ids left over
+    // from a half-built pair are safe to delete here.
+    if (mode != kShaders) {
+      Drop(textured);
+      Drop(coloured);
+    }
     if (!logged_mode) {
       logged_mode = true;
       wxLogMessage("mayara_pi: chart overlay draws with %s",
@@ -415,9 +447,27 @@ bool GlOverlay::Begin(int width, int height) {
   if (m->mode == Impl::kNone) return false;
 
   m->blend = glIsEnabled(GL_BLEND);
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &m->texture);
+  if (m->mode == Impl::kShaders) {
+    glGetIntegerv(GL_BLEND_SRC_RGB, &m->blend_src_rgb);
+    glGetIntegerv(GL_BLEND_DST_RGB, &m->blend_dst_rgb);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &m->blend_src_alpha);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &m->blend_dst_alpha);
+    glGetFloatv(GL_LINE_WIDTH, &m->line_width);
+  }
+#if !defined(USE_ANDROID_GLES2)
+  else {
+    // OpenGL 1.x: OpenCPN's own matrices already map canvas pixels.
+    glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+    glPushAttrib(GL_CURRENT_BIT | GL_ENABLE_BIT | GL_LINE_BIT |
+                 GL_COLOR_BUFFER_BIT);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    // Colours come from glColor, not from an array left enabled by the host.
+    glDisableClientState(GL_COLOR_ARRAY);
+  }
+#endif
   glEnable(GL_BLEND);
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-  glGetIntegerv(GL_TEXTURE_BINDING_2D, &m->texture);
 
   if (m->mode == Impl::kShaders) {
     // Canvas pixels, y down, to clip space -- what piDC loads for plugins on
@@ -435,14 +485,6 @@ bool GlOverlay::Begin(int width, int height) {
     // Vertices come from client memory, which a bound buffer would hijack.
     glBindBuffer(GL_ARRAY_BUFFER, 0);
   }
-#if !defined(USE_ANDROID_GLES2)
-  else {
-    // OpenGL 1.x: OpenCPN's own matrices already map canvas pixels.
-    glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
-    glPushAttrib(GL_CURRENT_BIT | GL_ENABLE_BIT | GL_LINE_BIT);
-    glEnableClientState(GL_VERTEX_ARRAY);
-  }
-#endif
   return true;
 }
 
@@ -452,6 +494,11 @@ void GlOverlay::End() {
     m->attrib[1].Restore(kUvAttrib);
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(m->array_buffer));
     glUseProgram(static_cast<GLuint>(m->program));
+    glBlendFuncSeparate(static_cast<GLenum>(m->blend_src_rgb),
+                        static_cast<GLenum>(m->blend_dst_rgb),
+                        static_cast<GLenum>(m->blend_src_alpha),
+                        static_cast<GLenum>(m->blend_dst_alpha));
+    glLineWidth(m->line_width);
   }
 #if !defined(USE_ANDROID_GLES2)
   else if (m->mode == Impl::kFixed) {

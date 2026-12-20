@@ -705,12 +705,15 @@ void mayara_pi::LoadConfig() {
   int windows = 1;
   cfg->Read("WindowsCount", &windows, 1);
   m_windows_count = windows < 1 ? 1 : windows;
-  cfg->Read("PpiAllRadars", &m_ppi_all_radars, false);
+  m_ppi_all_radars.clear();
   m_ppi_radar.clear();
   for (int k = 0; k < 16; ++k) {
     wxString id;
     if (cfg->Read(wxString::Format("Win%d_radar", k), &id) && !id.IsEmpty())
       m_ppi_radar[k] = id.ToStdString();
+    bool all = false;
+    if (cfg->Read(wxString::Format("Win%d_allRadars", k), &all) && all)
+      m_ppi_all_radars.insert(k);
   }
   LoadPalettes(cfg);
   long hs = 0, hto = 5, lvl = 0;
@@ -1124,7 +1127,11 @@ void mayara_pi::SaveConfig() {
   if (!cfg) return;
   cfg->SetPath(kConfigGroup);
   cfg->Write("WindowsCount", m_windows_count);
-  cfg->Write("PpiAllRadars", m_ppi_all_radars);
+  for (int k = 0; k < 16; ++k)
+    if (m_ppi_all_radars.count(k) ||
+        cfg->HasEntry(wxString::Format("Win%d_allRadars", k)))
+      cfg->Write(wxString::Format("Win%d_allRadars", k),
+                 m_ppi_all_radars.count(k) > 0);
   for (const auto& kv : m_ppi_radar)
     cfg->Write(wxString::Format("Win%d_radar", kv.first),
                wxString::FromUTF8(kv.second.c_str()));
@@ -3535,9 +3542,12 @@ void mayara_pi::RebuildWindows() {
                           });
     const int win_no = static_cast<int>(m_windows.size());
     win->SetRadarChoiceHandlers(
-        [this]() { return m_ppi_all_radars; },
-        [this](bool on) {
-          m_ppi_all_radars = on;
+        [this, win_no]() { return m_ppi_all_radars.count(win_no) > 0; },
+        [this, win_no](bool on) {
+          if (on)
+            m_ppi_all_radars.insert(win_no);
+          else
+            m_ppi_all_radars.erase(win_no);
           SaveConfig();
         },
         [this, win_no]() {
