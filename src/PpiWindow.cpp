@@ -294,10 +294,13 @@ void MayaraPpiWindow::SetFloatingHost(wxFrame* frame) {
   m_frame = frame;
   m_docked = false;
   // Full screen is a floating window's own: a docked pane is part of
-  // OpenCPN's frame and follows OpenCPN's full screen instead.
+  // OpenCPN's frame and follows OpenCPN's full screen instead. Not offered
+  // on Android, where the floating window already fills OpenCPN's screen.
+#ifndef __ANDROID__
   if (m_controls)
     m_controls->SetFullScreenControl([this]() { return IsUserFullScreen(); },
                                      [this](bool on) { SetUserFullScreen(on); });
+#endif
   // Esc leaves it: with the window's border gone there is nothing else to
   // reach for while the menu is auto-hidden.
   frame->Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& e) {
