@@ -410,37 +410,48 @@ int mayara_pi::Init() {
       _("Mayara Radar"), _("Show or hide the Mayara radar PPI window"),
       nullptr, -1, 0, this);
 
+  // wxQt gives every menu item a QAction owned by its parent menu, and with no
+  // parent it dereferences null: on Android OpenCPN crashed on enabling the
+  // plugin. The items are never appended to this menu; it only has to exist.
+  // It is never freed either: OpenCPN keeps the items for the life of the
+  // process, and deleting the menu would delete their actions under them.
+#ifdef __WXQT__
+  static wxMenu* const item_parent = new wxMenu;
+#else
+  wxMenu* const item_parent = nullptr;
+#endif
+
   // Canvas right-click context menu. The overlay entry pops a menu of its own
   // rather than carrying a submenu: OpenCPN only began passing submenu clicks
   // back to plugins in September 2025, and before that they were silently
   // dropped -- an entry that does nothing is worse than one more click.
   {
-    m_mi_overlay_item = new wxMenuItem(nullptr, wxID_ANY,
+    m_mi_overlay_item = new wxMenuItem(item_parent, wxID_ANY,
                                        _("Mayara radar overlay"),
                                        wxEmptyString, wxITEM_NORMAL);
     m_mi_overlay = AddCanvasContextMenuItem(m_mi_overlay_item, this);
 
-    m_mi_menu_item = new wxMenuItem(nullptr, wxID_ANY, _("Mayara radar menu"),
+    m_mi_menu_item = new wxMenuItem(item_parent, wxID_ANY, _("Mayara radar menu"),
                                     wxEmptyString, wxITEM_NORMAL);
     m_mi_menu = AddCanvasContextMenuItem(m_mi_menu_item, this);
 
     // Label says what the click will do, so it is never a guess.
-    m_mi_ppi_item = new wxMenuItem(nullptr, wxID_ANY, _("Show Mayara PPI"),
+    m_mi_ppi_item = new wxMenuItem(item_parent, wxID_ANY, _("Show Mayara PPI"),
                                    wxEmptyString, wxITEM_NORMAL);
     m_mi_ppi = AddCanvasContextMenuItem(m_mi_ppi_item, this);
 
     // ARPA from the chart, at the right-clicked spot, as radar_pi offers.
     // Shown only while they can do something (see RefreshContextMenu).
-    m_mi_acquire_item = new wxMenuItem(nullptr, wxID_ANY,
+    m_mi_acquire_item = new wxMenuItem(item_parent, wxID_ANY,
                                        _("Acquire Mayara radar target"),
                                        wxEmptyString, wxITEM_NORMAL);
     m_mi_acquire = AddCanvasContextMenuItem(m_mi_acquire_item, this);
-    m_mi_delete_item = new wxMenuItem(nullptr, wxID_ANY,
+    m_mi_delete_item = new wxMenuItem(item_parent, wxID_ANY,
                                       _("Delete Mayara radar target"),
                                       wxEmptyString, wxITEM_NORMAL);
     m_mi_delete = AddCanvasContextMenuItem(m_mi_delete_item, this);
     m_mi_delete_all_item = new wxMenuItem(
-        nullptr, wxID_ANY, _("Delete all Mayara radar targets"),
+        item_parent, wxID_ANY, _("Delete all Mayara radar targets"),
         wxEmptyString, wxITEM_NORMAL);
     m_mi_delete_all = AddCanvasContextMenuItem(m_mi_delete_all_item, this);
 

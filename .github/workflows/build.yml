@@ -547,6 +547,10 @@ jobs:
           export PATH="$HOME/cs-venv/bin:$PATH"
           cloudsmith --version
           bash ci/cloudsmith-upload.sh
+      - name: Make the artifact importable
+        # As for the other platforms: without metadata.xml in the tarball,
+        # OpenCPN's Import plugin... refuses it.
+        run: bash scripts/add-artifact-metadata.sh
       - uses: actions/upload-artifact@v7
         with:
           name: mayara_pi-${{ matrix.name }}
