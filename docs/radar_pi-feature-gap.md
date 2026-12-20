@@ -333,6 +333,20 @@ renderer. If it does turn out to be too slow there, the cheaper fix comes first:
 `EnsureDisc()` rebuilds the whole cached disc (1024²) on every generation change
 even when the window sampling it is 420×503, which is most of the 1.6 ms.
 
+The translucent shapes over the PPI (guard zones, the handles of a zone being
+edited, VRM/EBL lines, rings and dots) are drawn into that same
+picture by a small wx-free rasterizer (`Raster.h`) before it becomes a bitmap,
+and are part of its cache key. They used to need a `wxGraphicsContext`, which
+OpenCPN's Android build (wxQt) does not have, and which is the only way GDI on
+Windows gets smooth edges. Text is still drawn with a plain `wxDC` on top, and
+so are the VRM/EBL readouts, box and text together, so that no range ring or
+target label drawn over the picture can cover them. The
+zone shape and colours come from one place (`GuardZone.h`) for the PPI and both
+chart overlays. What still uses a graphics context (the lozenges' smoothing and
+the wxDC chart overlay) is fenced with `wxUSE_GRAPHICS_CONTEXT`; without one
+the wxDC overlay draws nothing, which costs nothing on Android, where OpenCPN
+always draws the chart with OpenGL.
+
 ## Radars that skip angles
 
 A Furuno DRS4D-NXT reports 8192 angles but sends about 880 spokes a revolution,
