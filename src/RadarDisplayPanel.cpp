@@ -1332,7 +1332,7 @@ raster::Ops RadarDisplayPanel::ShapeLayer(const PpiGeometry& g,
   // VRM/EBL, styled after the mayara GUI (web/gui/ppi.js #drawVrmEblMarker): a
   // dashed bearing line run out to the picture edge so it stays visible when
   // the ring is off-screen, a range ring, a filled dot where they cross, and a
-  // boxed readout (its text is drawn over the picture, in DrawVrmEblText).
+  // boxed readout (drawn over the picture and its labels, in DrawVrmEblText).
   for (int i = 0; i < kVrmEblCount; ++i) {
     const VrmEbl& m = m_vrmebl[i];
     if (!m.enabled) continue;
@@ -1346,13 +1346,6 @@ raster::Ops RadarDisplayPanel::ShapeLayer(const PpiGeometry& g,
     const wxPoint p = PolarPoint(g.center, r, brg, g.up_bearing);
     ops.push_back(raster::Disc(p.x, p.y, 6.5, ToRgba(*wxBLACK, 255)));
     ops.push_back(raster::Disc(p.x, p.y, 5.5, col));
-    const VrmReadout ro = VrmEblReadout(i, g, geo);
-    const wxRect& b = ro.box;
-    ops.push_back(raster::Box(b.x, b.y, b.x + b.width, b.y + b.height,
-                              ToRgba(*wxBLACK, 191)));
-    ops.push_back(raster::BoxOutline(b.x + 0.5, b.y + 0.5,
-                                     b.x + b.width - 0.5, b.y + b.height - 0.5,
-                                     1, col));
   }
   return ops;
 }
@@ -1363,6 +1356,12 @@ void RadarDisplayPanel::DrawVrmEblText(wxDC& dc, const PpiGeometry& g,
   for (int i = 0; i < kVrmEblCount; ++i) {
     if (!m_vrmebl[i].enabled) continue;
     const VrmReadout ro = VrmEblReadout(i, g, geo);
+    // The box goes here, not into the picture: range ring and target labels
+    // are drawn over the picture, and a readout has to stay readable on top
+    // of them.
+    dc.SetPen(wxPen(kVrmEblColours[i], 1));
+    dc.SetBrush(*wxBLACK_BRUSH);
+    dc.DrawRectangle(ro.box);
     dc.SetTextForeground(kVrmEblColours[i]);
     for (int k = 0; k < 3; ++k)
       dc.DrawText(ro.lines[k], ro.box.x + ro.padx,
