@@ -18,6 +18,7 @@
 #include <utility>
 
 #include <wx/dcclient.h>
+#include <wx/scrolbar.h>
 #include <wx/settings.h>
 #include <wx/statline.h>
 #include <wx/tglbtn.h>
@@ -638,7 +639,21 @@ void ControlsBody::Rebuild() {
   // Destroying a focused text control fires KILL_FOCUS, whose handler would
   // otherwise run against widgets that are already going away.
   m_rebuilding = true;
-  DestroyChildren();
+  // Not DestroyChildren(): wxQt makes a scrolled window's own scrollbars
+  // ordinary children of it, and destroying them leaves the window pointing
+  // at freed scrollbars -- on Android the next scroll update crashed. This
+  // panel creates no scrollbars of its own, so any among its children are the
+  // window's. The next node is taken before a child goes, as that unlinks it.
+  for (wxWindowList::compatibility_iterator node = GetChildren().GetFirst();
+       node;) {
+    wxWindow* child = node->GetData();
+    node = node->GetNext();
+    if (wxDynamicCast(child, wxScrollBar)) continue;
+    if (child->IsTopLevel())
+      child->Destroy();  // deferred, as DestroyChildren() does for these
+    else
+      delete child;
+  }
   m_updaters.clear();
   m_rebuilding = false;
 
