@@ -212,6 +212,27 @@ TEST_CASE("a guard zone is drawn only when it is on and has depth") {
   CHECK_FALSE(GuardZoneRing(v, 0, 0.001, &z));  // 0.5 px: too small to see
 }
 
+TEST_CASE("a guard zone at the ends of the double range is drawn or skipped") {
+  ControlValue v;
+  v.has_enabled = v.enabled = true;
+  v.startDistance = 100;
+  v.endDistance = 500;
+  // Angles whose difference alone would overflow to infinity.
+  v.value = -1e308;
+  v.endValue = 1e308;
+  ZoneRing z;
+  REQUIRE(GuardZoneRing(v, 0, 0.1, &z));
+  CHECK(std::isfinite(z.a0));
+  CHECK(std::isfinite(z.a1));
+  CHECK(z.a1 >= z.a0);
+  CHECK(z.a1 - z.a0 <= 2 * kPi + 1e-9);
+  // A distance whose radius overflows has no shape.
+  v.value = 0;
+  v.endValue = 1;
+  v.endDistance = 1e308;
+  CHECK_FALSE(GuardZoneRing(v, 0, 1e10, &z));
+}
+
 TEST_CASE("a guard zone's angles turn with the bow and always run forward") {
   ControlValue v;
   v.has_enabled = v.enabled = true;

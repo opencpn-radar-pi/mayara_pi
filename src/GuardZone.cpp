@@ -38,16 +38,19 @@ bool GuardZoneRing(const ControlValue& v, double bow_screen_rad,
   ZoneRing z;
   z.r_in = std::max(0.0, v.startDistance) * px_per_m;
   z.r_out = v.endDistance * px_per_m;
-  if (!(z.r_out >= 2)) return false;
+  // A distance near the top of the double range can overflow to infinity.
+  if (!(z.r_out >= 2) || !std::isfinite(z.r_out)) return false;
   // The sweep is worked out from the zone's own angles, before the screen
   // rotation is added: added first, rounding can turn a full turn into a
-  // sliver. fmod keeps the work bounded however large the angles are.
-  double sweep = std::fmod(v.endValue - v.value, kTwoPi);
+  // sliver. Each angle is brought within a turn first, so the work is bounded
+  // however large they are and their difference cannot overflow.
+  const double start = std::fmod(v.value, kTwoPi);
+  double sweep = std::fmod(std::fmod(v.endValue, kTwoPi) - start, kTwoPi);
   if (sweep < 0) sweep += kTwoPi;
   // Equal angles (or a whole number of turns apart) mean all round, as in
   // the GUI.
   z.whole = sweep < 0.001 || sweep > kTwoPi - 0.001;
-  z.a0 = bow_screen_rad + std::fmod(v.value, kTwoPi);
+  z.a0 = bow_screen_rad + start;
   z.a1 = z.a0 + (z.whole ? kTwoPi : sweep);
   *out = z;
   return true;
