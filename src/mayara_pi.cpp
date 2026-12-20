@@ -850,6 +850,12 @@ void mayara_pi::LoadConfig() {
   m_windows_visible = shown;  // restored on the next fix (see SetPositionFixEx)
   bool docked = false;
   cfg->Read("Docked", &docked, false);
+#ifdef __ANDROID__
+  // OpenCPN for Android sends every touch inside its window to the chart,
+  // taps included, so a docked pane cannot be used at all: the floating
+  // window, a window of its own, is the only host there.
+  docked = false;
+#endif
   m_docked = docked;
   // wxFRAME_FLOAT_ON_PARENT is technically a global NSWindowLevel on macOS
   // too (see m_ppi_stay_on_top), not truly parent-scoped -- but live testing
@@ -1793,6 +1799,7 @@ void mayara_pi::ShowRadarMenu(int canvas) {
       [this, p](bool on) {
         if (m_client) SetRangeAutoFor(m_client->RadarId(p->RadarIndex()), on);
       });
+#ifndef __ANDROID__  // no docking there (see LoadConfig)
   p->SetDockControl([this]() { return m_docked; },
                     [this](bool on) {
                       if (on == m_docked) return;
@@ -1801,6 +1808,7 @@ void mayara_pi::ShowRadarMenu(int canvas) {
                       if (m_parent_window)
                         m_parent_window->CallAfter([this]() { RebuildWindows(); });
                     });
+#endif
   p->SetPrefsControl([this]() { return m_prefs; },
                      [this](const PpiPrefs& q) {
                        m_prefs = q;
@@ -3360,6 +3368,16 @@ void mayara_pi::RebuildWindows() {
       win = new MayaraPpiWindow(m_aui->GetManagedWindow(), m_client.get(), grp);
       win->SetDockedHost(m_aui);
       const wxString pane_name = wxString::Format("mayara-%d", pane_no);
+      // In DIPs: raw pixels made the column about a third as wide as the
+      // controls on a tablet, and the power buttons ran off the screen. The
+      // preferred width is capped so the chart keeps most of a small display.
+      const wxWindow* host = m_aui->GetManagedWindow();
+      const wxSize min_size = DipOf(host, wxSize(300, 240));
+      wxSize best_size = DipOf(host, wxSize(420, 900));
+      const wxRect area = wxDisplay(DisplayIndexOf(host)).GetClientArea();
+      if (!area.IsEmpty())
+        best_size.x = std::max(min_size.x, std::min(best_size.x,
+                                                    area.width * 2 / 5));
       wxAuiPaneInfo pane;
       pane.Name(pane_name)
           .Caption(win->Title())
@@ -3370,13 +3388,13 @@ void mayara_pi::RebuildWindows() {
           .Dockable(true)
           .Floatable(true)
           .CloseButton(true)
-          .MinSize(300, 240)
-          .BestSize(420, 900);
+          .MinSize(min_size)
+          .BestSize(best_size);
       // Restore this pane's saved AUI layout, then re-assert identity/caption.
       const wxString saved = SavedPaneInfo(pane_no);
       if (!saved.IsEmpty()) {
         m_aui->LoadPaneInfo(saved, pane);
-        pane.Name(pane_name).Caption(win->Title()).MinSize(320, 240);
+        pane.Name(pane_name).Caption(win->Title()).MinSize(min_size);
       }
       // Shown/hidden is decided once, after every window in this rebuild
       // exists (see RestoreWindowShown()); AddPane just needs a starting
@@ -3449,6 +3467,7 @@ void mayara_pi::RebuildWindows() {
                            });
     win->SetSettingsControl([this, win]() { ShowSettings(win); });
     win->SetAutoLayoutControl([this]() { AutoLayoutWindows(/*reflow=*/true); });
+#ifndef __ANDROID__  // no docking there (see LoadConfig)
     win->SetDockControl([this]() { return m_docked; },
                         [this](bool on) {
                           if (on == m_docked) return;
@@ -3460,6 +3479,7 @@ void mayara_pi::RebuildWindows() {
                             m_parent_window->CallAfter(
                                 [this]() { RebuildWindows(); });
                         });
+#endif
     win->SetNavProvider([this]() { return m_nav; });
     win->SetChartCursorProvider(
         [this](int radar) { return ChartCursorFor(radar); });

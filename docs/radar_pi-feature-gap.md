@@ -366,7 +366,7 @@ the first release with plugin API 1.21 (5.12 stops at 1.20); without it the
 plugin does not load at all. Tested in OpenCPN 5.14.2 from Google Play on an
 Android 14 emulator: wxQt there fills very large circles even with a
 transparent brush (range rings are drawn as polylines), and its fonts are
-sized in pixels, so font sizes go through `PointSizeOf`/`SetPointSizeOf`. Its `wxPopupWindow` is an empty stub, so the dropdowns and the angle slider use `TransientPopup`, a plain child window there; and window colours never reach the Qt widgets, so `SyncQtPalette` copies them. Checked against the lab's Raymarine Quantum Q24D on mayara-server 3.19.0, with Rijkswaterstaat's Waddenzee inland ENC: the overlay lines up with the Harlingen breakwater. OpenCPN for Android hardly repaints a chart that isn't moving, so the plugin now asks for a chart repaint whenever new spokes have come in.
+sized in pixels, so font sizes go through `PointSizeOf`/`SetPointSizeOf`. Its `wxPopupWindow` is an empty stub, so the dropdowns and the angle slider use `TransientPopup`, a plain child window there; and window colours never reach the Qt widgets, so `SyncQtPalette` copies them. Checked against the lab's Raymarine Quantum Q24D on mayara-server 3.19.0, with Rijkswaterstaat's Waddenzee inland ENC: the overlay lines up with the Harlingen breakwater. OpenCPN for Android hardly repaints a chart that isn't moving, so the plugin now asks for a chart repaint whenever new spokes have come in. OpenCPN for Android gives every touch inside its window to the chart, so a docked pane can't be used there; the Android build always uses the floating window and hides the Docked switch.
 
 ## Radars that skip angles
 

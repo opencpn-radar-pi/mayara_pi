@@ -37,7 +37,7 @@ class MayaraPpiWindow : public wxPanel {
 
   // Host wiring: exactly one of these is called right after construction.
   void SetFloatingHost(wxFrame* frame);
-  void SetDockedHost(wxAuiManager* aui) { m_aui = aui; m_docked = true; }
+  void SetDockedHost(wxAuiManager* aui);
   bool IsDocked() const { return m_docked; }
   wxFrame* HostFrame() const { return m_frame; }  // null when docked
 
@@ -145,6 +145,9 @@ class MayaraPpiWindow : public wxPanel {
   // way to switch the pictures back on.
   void ShowPictures(bool show);
   wxWindow* HostWindow();  // the floating frame, or this when docked
+  // Shows the docked pane's resize strip on the side facing the chart when
+  // docked left or right, and hides it otherwise.
+  void UpdateGrip();
 
   MayaraClient* m_client = nullptr;  // not owned
   wxString m_title;
@@ -152,6 +155,8 @@ class MayaraPpiWindow : public wxPanel {
   wxAuiManager* m_aui = nullptr;  // docked host (null when floating)
   bool m_docked = false;
   wxWindow* m_grid = nullptr;        // container of the radar pictures
+  wxWindow* m_grip = nullptr;        // docked pane's resize strip
+  int m_grip_dir = 0;                // the dock side it was laid out for
   std::vector<RadarDisplayPanel*> m_radars;
   ControlsPanel* m_controls = nullptr;
   std::function<int(const std::string&)> m_orient_get;
