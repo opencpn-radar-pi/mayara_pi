@@ -12,6 +12,8 @@ src/RadarDisplayPanel.cpp
 src/ControlsPanel.cpp
 src/RadarControls.cpp
 src/ThemedControls.cpp
+src/AngleField.cpp
+src/AngleScale.cpp
 src/ServerText.cpp
 include/mayara_pi.h
 include/PpiWindow.h
@@ -23,5 +25,7 @@ include/MayaraDiscovery.h
 include/MayaraServer.h
 include/RadarDisplayPanel.h
 include/ControlsPanel.h
+include/AngleField.h
+include/AngleScale.h
 include/ServerText.h
 po/server_strings.h

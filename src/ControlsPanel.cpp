@@ -27,6 +27,8 @@
 #include <uxtheme.h>
 #endif
 
+#include "AngleField.h"
+#include "AngleScale.h"
 #include "MayaraClient.h"
 #include "ServerText.h"
 #include "ThemedControls.h"
@@ -115,16 +117,17 @@ wxString FormatVal(double value, const std::string& units) {
 
 int Clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
-// Sector/zone angles travel as radians over -180..180 degrees; the slider is
-// 0..1000. Distances are metres over 0..maxDist.
-double SliderToDeg(int s) { return -180.0 + (s / 1000.0) * 360.0; }
-int DegToSlider(double deg) {
-  return Clampi(static_cast<int>(std::lround((deg + 180.0) / 360.0 * 1000.0)),
-                0, 1000);
-}
-double RadToDeg(double r) { return r * 180.0 / M_PI; }
-double DegToRad(double d) { return d * M_PI / 180.0; }
+// Angles travel as radians; everything a person sees or types is degrees.
+double RadToDeg(double r) { return DegreesFromRadians(r); }
+double DegToRad(double d) { return RadiansFromDegrees(d); }
 long RoundL(double v) { return std::lround(v); }
+
+// A control's angle range in degrees, from its schema. Sectors and zones
+// without a step move in whole degrees.
+AngleScale ScaleOf(const ControlDef& d) {
+  return AngleScale::FromRadians(d.has_min, d.minValue, d.has_max, d.maxValue,
+                                 d.has_step, d.stepValue);
+}
 
 // Recursively apply the theme: panel-coloured background everywhere, themed
 // text on labels. (Native controls on macOS may ignore colour changes.)
@@ -297,6 +300,7 @@ class ControlsBody : public wxScrolledWindow {
 
   // Widget builders. Each adds a row to `sizer` and registers a value updater.
   void AddNumber(wxSizer* sizer, const ControlDef& def);
+  void AddAngle(wxSizer* sizer, const ControlDef& def);  // a number in radians
   void AddEnum(wxSizer* sizer, const ControlDef& def, bool as_buttons);
   void AddButton(wxSizer* sizer, const ControlDef& def);
   void AddReadonly(wxSizer* sizer, const ControlDef& def);
@@ -818,6 +822,12 @@ void ControlsBody::AddControl(wxSizer* content, const ControlDef& d) {
   Described(d, [&]() {
     if (d.isReadOnly)
       AddReadonly(content, d);
+    // An angle whose Auto also takes an offset (adjusted over autoAdjust
+    // Min..Max while Auto stays on) needs the generic editor's two-range
+    // handling; AngleField has one fixed range. No radar advertises that yet.
+    else if (d.dataType == "number" && d.units == "rad" &&
+             !(d.hasAuto && d.hasAutoAdjustable))
+      AddAngle(content, d);
     else if (d.dataType == "number")
       AddNumber(content, d);
     else if (d.dataType == "enum")
@@ -1596,47 +1606,108 @@ void ControlsBody::AddReadonly(wxSizer* outer, const ControlDef& def) {
   });
 }
 
-// A no-transmit sector: start/end angles (degrees) + Enabled + Save.
+// A number the server keeps in radians (bearing alignment): shown in degrees,
+// edited with an AngleField. The value is sent when the slider closes on a
+// changed value, not on every move: each PUT runs on its own thread, and a
+// drag's worth of them could land out of order.
+void ControlsBody::AddAngle(wxSizer* outer, const ControlDef& def) {
+  auto* box = new wxBoxSizer(wxVERTICAL);
+  box->Add(new wxStaticText(this, wxID_ANY, ServerControlName(def)), 0,
+           wxLEFT, 2);
+  auto* row = new wxBoxSizer(wxHORIZONTAL);
+  auto* field =
+      new AngleField(this, m_theme, ScaleOf(def), ServerControlName(def));
+  row->Add(field, 0, wxALIGN_CENTER_VERTICAL);
+  row->AddStretchSpacer();
+  ThemedButton* autobtn = nullptr;
+  if (def.hasAuto) {
+    autobtn = new ThemedButton(this, _("Auto"), m_theme, /*toggle=*/true);
+    row->Add(autobtn, 0, wxALIGN_CENTER_VERTICAL);
+  }
+  box->Add(row, 0, wxEXPAND);
+  outer->Add(box, 0, wxEXPAND | wxALL, 4);
+
+  const std::string id = def.id;
+  const bool has_auto = def.hasAuto;
+  // What was last sent, until the radar echoes it or a few seconds pass. The
+  // model is not touched: it holds what the radar said, and a refused PUT must
+  // not leave a value there that it never took. Meanwhile the field keeps
+  // showing the sent value instead of snapping back for the round trip; if it
+  // never arrives the field falls back to the radar's, so choosing the same
+  // angle again is a change again and is sent again.
+  struct Pending {
+    bool on = false;
+    double rad = 0;
+    std::chrono::steady_clock::time_point until;
+  };
+  auto pending = std::make_shared<Pending>();
+  field->Bind(wxEVT_TEXT_ENTER,
+              [this, id, has_auto, field, pending](wxCommandEvent&) {
+    if (m_rebuilding || !controls()) return;
+    const double rad = DegToRad(field->GetDegrees());
+    Set(id, BodyValueAuto(rad, has_auto, false));
+    pending->on = true;
+    pending->rad = rad;
+    pending->until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  });
+  if (autobtn)
+    autobtn->Bind(wxEVT_TOGGLEBUTTON, [this, id, autobtn](wxCommandEvent&) {
+      Set(id, BodyAuto(autobtn->GetValue()));
+    });
+
+  m_updaters.push_back([this, id, field, autobtn, pending]() {
+    const ControlValue v = controls()->Value(id);
+    if (pending->on &&
+        (std::fabs(v.value - pending->rad) < 1e-6 ||
+         std::chrono::steady_clock::now() > pending->until))
+      pending->on = false;
+    if (!pending->on) field->SetDegrees(RadToDeg(v.value));
+    if (autobtn) {
+      autobtn->SetValue(v.auto_);
+      field->SetReadOnly(v.auto_);
+    }
+  });
+}
+
+// A no-transmit sector: start/end angles + Enabled + Save. The angles are
+// AngleFields, as in a guard zone, laid out the same way: Angles: <from> - <to>.
 void ControlsBody::AddSector(wxSizer* outer, const ControlDef& def) {
   const std::string id = def.id;
   auto* box = new wxBoxSizer(wxVERTICAL);
   box->Add(new wxStaticText(this, wxID_ANY,
                             ServerControlName(def)),
            0, wxLEFT | wxTOP, 4);
-  auto dirty = std::make_shared<bool>(false);
-
-  auto make_angle = [&](const wxString& label) {
-    auto* row = new wxBoxSizer(wxHORIZONTAL);
-    row->Add(new wxStaticText(this, wxID_ANY, label, wxDefaultPosition,
-                              FromDIP(wxSize(52, -1))),
-             0, wxALIGN_CENTER_VERTICAL);
-    auto* sl = new ThemedSlider(this, m_theme);
-    sl->SetMinSize(FromDIP(wxSize(90, 24)));
-    row->Add(sl, 1, wxALIGN_CENTER_VERTICAL);
-    auto* val = new wxStaticText(this, wxID_ANY, "", wxDefaultPosition,
-                                 FromDIP(wxSize(52, -1)),
-                                 wxALIGN_RIGHT | wxST_NO_AUTORESIZE);
-    row->Add(val, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 4);
-    box->Add(row, 0, wxEXPAND | wxLEFT, 8);
-    auto self = [sl, val]() {
-      val->SetLabel(wxString::Format(L"%ld°", RoundL(SliderToDeg(sl->GetValue()))));
-    };
-    sl->Bind(wxEVT_SCROLL_THUMBTRACK,
-             [dirty, self](wxScrollEvent&) { *dirty = true; self(); });
-    sl->Bind(wxEVT_SCROLL_CHANGED,
-             [dirty, self](wxScrollEvent&) { *dirty = true; self(); });
-    return std::make_pair(sl, val);
+  // What the operator has changed since the last Save, each on its own: a
+  // changed part is frozen at the operator's choice and sent as chosen, an
+  // untouched one keeps following the radar and goes back as the radar said.
+  struct Edits {
+    bool start = false, end = false, enabled = false;
   };
+  auto edits = std::make_shared<Edits>();
 
-  ThemedSlider *sStart, *sEnd;
-  wxStaticText *vStart, *vEnd;
-  // "deg" rather than a degree sign, for the same reason as the ellipsis above.
-  std::tie(sStart, vStart) = make_angle(_("Start deg"));
-  std::tie(sEnd, vEnd) = make_angle(_("End deg"));
+  const AngleScale scale = ScaleOf(def);
+  const wxString name = ServerControlName(def);
+  auto* row = new wxBoxSizer(wxHORIZONTAL);
+  row->Add(new wxStaticText(this, wxID_ANY, _("Angles:"), wxDefaultPosition,
+                            FromDIP(wxSize(52, -1))),
+           0, wxALIGN_CENTER_VERTICAL);
+  auto* aStart = new AngleField(this, m_theme, scale, name);
+  row->Add(aStart, 0, wxALIGN_CENTER_VERTICAL);
+  row->Add(new wxStaticText(this, wxID_ANY, wxT(" – ")), 0,
+           wxALIGN_CENTER_VERTICAL);
+  auto* aEnd = new AngleField(this, m_theme, scale, name);
+  row->Add(aEnd, 0, wxALIGN_CENTER_VERTICAL);
+  box->Add(row, 0, wxEXPAND | wxLEFT | wxBOTTOM, 4);
+  // Only a settled change counts (TEXT_ENTER): live movement is not an edit
+  // yet, and Escape puts the value back with a plain SLIDER event.
+  aStart->Bind(wxEVT_TEXT_ENTER,
+               [edits](wxCommandEvent&) { edits->start = true; });
+  aEnd->Bind(wxEVT_TEXT_ENTER, [edits](wxCommandEvent&) { edits->end = true; });
 
   auto* brow = new wxBoxSizer(wxHORIZONTAL);
   auto* en = new ThemedButton(this, _("Enabled"), m_theme, /*toggle=*/true);
-  en->Bind(wxEVT_TOGGLEBUTTON, [dirty](wxCommandEvent&) { *dirty = true; });
+  en->Bind(wxEVT_TOGGLEBUTTON,
+           [edits](wxCommandEvent&) { edits->enabled = true; });
   brow->Add(en, 1, wxALL, 2);
   // Edit puts drag handles on the picture. Off by default: a zone you can move
   // by brushing the display is a zone you will move by accident.
@@ -1647,28 +1718,31 @@ void ControlsBody::AddSector(wxSizer* outer, const ControlDef& def) {
   box->Add(brow, 0, wxEXPAND);
   outer->Add(box, 0, wxEXPAND | wxALL, 4);
 
-  save->Bind(wxEVT_BUTTON, [this, id, dirty, sStart, sEnd, en](wxCommandEvent&) {
+  save->Bind(wxEVT_BUTTON, [this, id, edits, aStart, aEnd, en](wxCommandEvent&) {
+    // An untouched bound goes back exactly as the radar last reported it, not
+    // as the field shows it on its own grid (whole degrees when the schema
+    // gives no step): saving only Enabled must not round or revert the bounds.
+    const ControlValue v = controls()->Value(id);
+    const double start =
+        edits->start ? DegToRad(aStart->GetDegrees()) : v.value;
+    const double end = edits->end ? DegToRad(aEnd->GetDegrees()) : v.endValue;
+    const bool enabled =
+        edits->enabled || !v.has_enabled ? en->GetValue() : v.enabled;
     char buf[160];
     std::snprintf(buf, sizeof(buf),
                   "{\"value\":%s,\"endValue\":%s,\"enabled\":%s}",
-                  JsonNum(DegToRad(SliderToDeg(sStart->GetValue()))).c_str(),
-                  JsonNum(DegToRad(SliderToDeg(sEnd->GetValue()))).c_str(),
-                  en->GetValue() ? "true" : "false");
+                  JsonNum(start).c_str(), JsonNum(end).c_str(),
+                  enabled ? "true" : "false");
     Set(id, buf);
-    *dirty = false;
+    *edits = Edits();
   });
 
-  m_updaters.push_back(
-      [this, id, dirty, sStart, vStart, sEnd, vEnd, en]() {
-        if (*dirty) return;
-        ControlValue v = controls()->Value(id);
-        const double sd = RadToDeg(v.value), ed = RadToDeg(v.endValue);
-        sStart->SetValue(DegToSlider(sd));
-        vStart->SetLabel(wxString::Format(L"%ld°", RoundL(sd)));
-        sEnd->SetValue(DegToSlider(ed));
-        vEnd->SetLabel(wxString::Format(L"%ld°", RoundL(ed)));
-        if (v.has_enabled) en->SetValue(v.enabled);
-      });
+  m_updaters.push_back([this, id, edits, aStart, aEnd, en]() {
+    const ControlValue v = controls()->Value(id);
+    if (!edits->start) aStart->SetDegrees(RadToDeg(v.value));
+    if (!edits->end) aEnd->SetDegrees(RadToDeg(v.endValue));
+    if (!edits->enabled && v.has_enabled) en->SetValue(v.enabled);
+  });
 }
 
 // A guard zone: start/end angles (degrees), inner/outer distance (metres),
@@ -1681,16 +1755,33 @@ void ControlsBody::AddZone(wxSizer* outer, const ControlDef& def) {
                             ServerControlName(def)),
            0, wxLEFT | wxTOP, 4);
 
-  // Typed fields, not sliders. An angle has 360 useful values and a distance
+  // Not sliders in the row. An angle has 360 useful values and a distance
   // thousands; over a 90 px track a pixel is several degrees or tens of metres,
-  // so a slider cannot express "start at 47 degrees, 250 m out" at all.
+  // so a slider cannot express "start at 47 degrees, 250 m out" at all. The
+  // angles are AngleFields, which open a tall slider of their own; the
+  // distances are typed.
   // Two rows rather than four: a zone is a pair of ranges, so the pairs read as
   // pairs.  Angles: <from> - <to>   Range: <from> - <to>
-  wxTextCtrl *fStart, *fEnd, *fIn, *fOut;
-  auto make_pair = [&](const wxString& label, const wxString& unit,
-                       wxTextCtrl** lo, wxTextCtrl** hi) {
+  const AngleScale scale = ScaleOf(def);
+  const wxString name = ServerControlName(def);
+  AngleField *aStart, *aEnd;
+  {
     auto* row = new wxBoxSizer(wxHORIZONTAL);
-    row->Add(new wxStaticText(this, wxID_ANY, label, wxDefaultPosition,
+    row->Add(new wxStaticText(this, wxID_ANY, _("Angles:"), wxDefaultPosition,
+                              FromDIP(wxSize(52, -1))),
+             0, wxALIGN_CENTER_VERTICAL);
+    aStart = new AngleField(this, m_theme, scale, name);
+    row->Add(aStart, 0, wxALIGN_CENTER_VERTICAL);
+    row->Add(new wxStaticText(this, wxID_ANY, wxT(" – ")), 0,
+             wxALIGN_CENTER_VERTICAL);
+    aEnd = new AngleField(this, m_theme, scale, name);
+    row->Add(aEnd, 0, wxALIGN_CENTER_VERTICAL);
+    box->Add(row, 0, wxEXPAND | wxLEFT | wxBOTTOM, 4);
+  }
+  wxTextCtrl *fIn, *fOut;
+  {
+    auto* row = new wxBoxSizer(wxHORIZONTAL);
+    row->Add(new wxStaticText(this, wxID_ANY, _("Range:"), wxDefaultPosition,
                               FromDIP(wxSize(52, -1))),
              0, wxALIGN_CENTER_VERTICAL);
     auto field = [this]() {
@@ -1698,26 +1789,25 @@ void ControlsBody::AddZone(wxSizer* outer, const ControlDef& def) {
                             FromDIP(wxSize(54, -1)),
                             wxTE_PROCESS_ENTER | wxTE_RIGHT);
     };
-    *lo = field();
-    row->Add(*lo, 0, wxALIGN_CENTER_VERTICAL);
+    fIn = field();
+    row->Add(fIn, 0, wxALIGN_CENTER_VERTICAL);
     row->Add(new wxStaticText(this, wxID_ANY, wxT(" – ")), 0,
              wxALIGN_CENTER_VERTICAL);
-    *hi = field();
-    row->Add(*hi, 0, wxALIGN_CENTER_VERTICAL);
-    row->Add(new wxStaticText(this, wxID_ANY, unit), 0,
+    fOut = field();
+    row->Add(fOut, 0, wxALIGN_CENTER_VERTICAL);
+    row->Add(new wxStaticText(this, wxID_ANY, _("m")), 0,
              wxALIGN_CENTER_VERTICAL | wxLEFT, 4);
     box->Add(row, 0, wxEXPAND | wxLEFT | wxBOTTOM, 4);
-  };
-  make_pair(_("Angles:"), wxT("°"), &fStart, &fEnd);
-  make_pair(_("Range:"), _("m"), &fIn, &fOut);
-  wxTextCtrl* fields[4] = {fStart, fEnd, fIn, fOut};
+  }
+  AngleField* angles[2] = {aStart, aEnd};
+  wxTextCtrl* fields[2] = {fIn, fOut};
   // Which field is being typed in, or -1. Tracked by hand: FindFocus() reports
   // the native text view inside a wxTextCtrl on macOS, never the wxTextCtrl,
   // so comparing pointers never matched and the updater overwrote the field
   // under the caret four times a second -- which looked like being unable to
   // type at all.
   auto focused = std::make_shared<int>(-1);
-  for (int i = 0; i < 4; ++i) {
+  for (int i = 0; i < 2; ++i) {
     fields[i]->Bind(wxEVT_SET_FOCUS, [focused, i](wxFocusEvent& e) {
       *focused = i;
       e.Skip();
@@ -1750,7 +1840,8 @@ void ControlsBody::AddZone(wxSizer* outer, const ControlDef& def) {
   // Read-only until Edit is pressed: these four numbers aim a guard zone, and
   // half-typed ones should not look like the radar's own.
   auto editing = std::make_shared<bool>(false);
-  auto apply_mode = [fields, edit, save, editing, this]() {
+  auto apply_mode = [fields, angles, edit, save, editing, this]() {
+    for (AngleField* a : angles) a->SetReadOnly(!*editing);
     for (wxTextCtrl* f : fields) {
       f->SetEditable(*editing);
       // Read-only has to look read-only: SetEditable alone changes nothing you
@@ -1766,14 +1857,14 @@ void ControlsBody::AddZone(wxSizer* outer, const ControlDef& def) {
   apply_mode();
 
   // The zone as the fields currently read it.
-  auto from_fields = [this, id, num, fStart, fEnd, fIn, fOut, en]() {
+  auto from_fields = [this, id, num, aStart, aEnd, fIn, fOut]() {
     const ControlValue cur = controls()->Value(id);
     ZoneEdit z;
     z.active = true;
     z.radar_index = m_index;
     z.id = id;
-    z.start_rad = DegToRad(num(fStart, RadToDeg(cur.value)));
-    z.end_rad = DegToRad(num(fEnd, RadToDeg(cur.endValue)));
+    z.start_rad = DegToRad(aStart->GetDegrees());
+    z.end_rad = DegToRad(aEnd->GetDegrees());
     z.start_m = num(fIn, cur.startDistance);
     z.end_m = num(fOut, cur.endDistance);
     return z;
@@ -1844,19 +1935,30 @@ void ControlsBody::AddZone(wxSizer* outer, const ControlDef& def) {
     if (m_zone_set) m_zone_set(ZoneEdit(), /*commit=*/false);  // edit is over
   };
   save->Bind(wxEVT_BUTTON, [commit](wxCommandEvent&) { commit(); });
-  for (wxTextCtrl* f : fields)
-    f->Bind(wxEVT_TEXT_ENTER, [commit](wxCommandEvent&) { commit(); });
 
-  // Every keystroke feeds the shared edit, so the handles on the picture follow
-  // the numbers. Nothing reaches the radar until Save.
+  // Every keystroke, and every move of an angle's slider, feeds the shared
+  // edit, so the handles on the picture follow the numbers. Nothing reaches
+  // the radar until Save.
   for (wxTextCtrl* f : fields)
     f->Bind(wxEVT_TEXT, [this, editing, from_fields](wxCommandEvent& e) {
       if (*editing && m_zone_set) m_zone_set(from_fields(), /*commit=*/false);
       e.Skip();
     });
+  auto follow = [this, editing, from_fields](wxCommandEvent&) {
+    if (*editing && m_zone_set) m_zone_set(from_fields(), /*commit=*/false);
+  };
+  for (AngleField* a : angles) {
+    a->Bind(wxEVT_SLIDER, follow);
+    a->Bind(wxEVT_TEXT_ENTER, follow);
+  }
+  // Enter in a distance box settles the number, as closing an angle's slider
+  // does, and no more: saving there would write the zone to the radar halfway
+  // through an edit of several fields. The fields keep wxTE_PROCESS_ENTER so
+  // the key stops here instead of reaching a default button.
+  for (wxTextCtrl* f : fields) f->Bind(wxEVT_TEXT_ENTER, follow);
 
   m_updaters.push_back(
-      [this, id, fields, en, save, editing, focused, apply_mode]() {
+      [this, id, fields, angles, en, save, editing, focused, apply_mode]() {
     // While editing, the shared edit is the truth -- a dragged handle writes it
     // and the numbers must follow. Otherwise the radar's own values are.
     const ZoneEdit z = m_zone_get ? m_zone_get() : ZoneEdit();
@@ -1885,10 +1987,12 @@ void ControlsBody::AddZone(wxSizer* outer, const ControlDef& def) {
     // Enabled belongs to the radar, not to the edit, so it tracks either way.
     const ControlValue cv = controls()->Value(id);
     if (cv.has_enabled) en->SetValue(cv.enabled);
-    // Never overwrite the field being typed in; every other one follows.
-    for (int i = 0; i < 4; ++i)
+    // Never overwrite the field being typed in, or an angle whose slider is
+    // open (SetDegrees ignores that itself); every other one follows.
+    for (int i = 0; i < 2; ++i) angles[i]->SetDegrees(vals[i]);
+    for (int i = 0; i < 2; ++i)
       if (i != *focused)
-        fields[i]->ChangeValue(wxString::Format(L"%ld", RoundL(vals[i])));
+        fields[i]->ChangeValue(wxString::Format(L"%ld", RoundL(vals[i + 2])));
   });
 }
 
