@@ -269,6 +269,13 @@ class ControlsBody : public wxScrolledWindow {
 #if defined(__WXMSW__) || defined(__WXGTK__)
   // See ControlsPanel's constructor for why: same reasoning, same values.
   static const int kScrollBarW = 0;
+#elif defined(__WXQT__)
+  // wxQt shows Qt's own scrollbar whatever is asked for, over the content
+  // rather than beside it: it is styled to match (StyleQtScrollbar) and a
+  // gutter of its width keeps the controls clear of it.
+  static const int kScrollBarW = 0;
+  static const int kQtScrollBarDip = 8;
+  void StyleQtScrollbar();
 #else
   static const int kScrollBarW = 10;  // gutter for the scrollbar we draw
 #endif
@@ -432,6 +439,9 @@ wxSizer* ControlsBody::WithScrollGutter(wxSizer* content) {
   auto* outer = new wxBoxSizer(wxHORIZONTAL);
   outer->Add(content, 1, wxEXPAND);
   outer->AddSpacer(kScrollBarW);  // kept clear of children, so the bar shows
+#ifdef __WXQT__
+  outer->AddSpacer(FromDIP(kQtScrollBarDip));
+#endif
   return outer;
 }
 
@@ -587,7 +597,36 @@ void ControlsBody::ApplyTheme(const MayaraTheme& theme) {
   Refresh();
 }
 
+#ifdef __WXQT__
+// Qt's scrollbar is white on Android and wider than the gutter left for it.
+// A style sheet makes it a slim bar in the panel's colours, of a known width.
+void ControlsBody::StyleQtScrollbar() {
+  const int w = FromDIP(kQtScrollBarDip);
+  auto rgb = [](const wxColour& c) {
+    return wxString::Format("rgb(%d,%d,%d)", c.Red(), c.Green(), c.Blue());
+  };
+  const wxString css = wxString::Format(
+      "QScrollBar:vertical { background: %s; width: %dpx; margin: 0px; "
+      "border: none; }"
+      "QScrollBar::handle:vertical { background: %s; min-height: %dpx; "
+      "border-radius: %dpx; }"
+      "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical "
+      "{ height: 0px; border: none; background: none; }"
+      "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical "
+      "{ background: none; }",
+      rgb(m_theme.panel_bg), w, rgb(m_theme.lozenge_border), FromDIP(28),
+      w / 2);
+  for (wxWindow* child : GetChildren())
+    if (wxScrollBar* sb = wxDynamicCast(child, wxScrollBar))
+      if (QWidget* q = sb->GetHandle())
+        q->setStyleSheet(QString::fromUtf8(css.utf8_str()));
+}
+#endif
+
 void ControlsBody::ThemeChildren() {
+#ifdef __WXQT__
+  StyleQtScrollbar();
+#endif
   SetBackgroundColour(m_theme.panel_bg);
 #ifdef __WXMSW__
   // The native scrollbar kept on Windows (see the constructor) is drawn by
@@ -662,6 +701,16 @@ void ControlsBody::Rebuild() {
   // inherit a parent's font at construction time, so this needs to happen
   // first for them to come out the right size. The owner-drawn Themed*
   // controls instead take m_theme directly and size themselves against it.
+#ifdef __WXQT__
+  // wxQt 3.1.0's default GUI font has an empty family name, which Android
+  // resolves glyph by glyph: letters in one face, digits and spaces in a
+  // thinner, wider fallback. The font inherited from OpenCPN's window is a
+  // real face, the one the PPI draws its labels in.
+  const wxFont base = GetParent() ? GetParent()->GetFont() : GetFont();
+  wxFont f = base;
+  if (m_theme.menu_font_pt > 0) SetPointSizeOf(f, m_theme.menu_font_pt);
+  SetFont(f);
+#else
   if (m_theme.menu_font_pt > 0) {
     wxFont f = GetFont();
     SetPointSizeOf(f, m_theme.menu_font_pt);
@@ -669,6 +718,7 @@ void ControlsBody::Rebuild() {
   } else {
     SetFont(wxSystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT));
   }
+#endif
 
   RadarControls* c = controls();
   if (!c) {
