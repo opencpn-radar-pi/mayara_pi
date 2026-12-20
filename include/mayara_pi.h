@@ -175,6 +175,9 @@ class mayara_pi : public opencpn_plugin_121 {
   wxMenuItem* m_mi_delete_all_item = nullptr;
   std::vector<MayaraPpiWindow*> m_windows;
   std::unique_ptr<wxTimer> m_heartbeat;  // 1 Hz: restore + geometry snapshot
+  // Repaints the charts an overlay is on when new spokes have come in.
+  std::unique_ptr<wxTimer> m_overlay_timer;
+  uint64_t m_overlay_gen = 0;  // sum of the radars' generations last time
   bool m_windows_visible = false;  // user's show/hide intent for the windows
   int m_windows_radar_count = -1;  // radar count the windows were built for
   std::unique_ptr<MayaraClient> m_client;

@@ -36,6 +36,7 @@
 #include <nlohmann/json.hpp>
 
 #include "LocalServerHttp.h"
+#include "WxCompat.h"
 #include "ocpn_plugin.h"
 
 using json = nlohmann::json;
@@ -54,7 +55,7 @@ const int kCheckIntervalSecs = 7 * 24 * 3600;  // "once a week"
 const int kRetryIntervalSecs = 3600;  // after a failed check (offline at boot)
 const int kWatchdogMs = 30000;        // a check silent this long is dead
 const int kTimerId = 4711;
-const int kWrap = 380;  // px; keeps the explanatory text a readable column
+const int kWrap = 380;  // DIPs; keeps the explanatory text a readable column
 
 #ifdef _WIN32
 const char* kBinaryName = "mayara-server.exe";
@@ -649,7 +650,7 @@ MayaraServerPanel::MayaraServerPanel(wxWindow* parent, MayaraServer* server,
         "and it keeps running when this computer is off.\n\n"
         "Otherwise mayara-server can be downloaded and run here, next to "
         "OpenCPN."));
-  advice->Wrap(kWrap);
+  advice->Wrap(DipOf(advice, kWrap));
   box->Add(advice, 0, wxALL, 8);
 
   m_status = new wxStaticText(sbox, wxID_ANY, wxEmptyString);
@@ -724,7 +725,7 @@ void MayaraServerPanel::Sync() {
   }
 
   m_status->SetLabel(status);
-  m_status->Wrap(kWrap);
+  m_status->Wrap(DipOf(m_status, kWrap));
   m_download->SetLabel(label);
   m_download->Show(can_download);
   m_run->Show(have);

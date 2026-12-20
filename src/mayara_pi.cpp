@@ -604,6 +604,30 @@ int mayara_pi::Init() {
   });
   m_heartbeat->Start(1000);
 
+  // The overlay is drawn when OpenCPN repaints the chart, and nothing made it
+  // repaint for new radar data: on a desktop a position fix comes every
+  // second and the picture kept up more or less, but OpenCPN on Android
+  // hardly repaints a chart that isn't moving, and the overlay sat still. So
+  // ask for a repaint, at the PPI's rate, whenever a spoke has come in.
+  m_overlay_timer = std::make_unique<CallbackTimer>([this]() {
+    const int ms = 1000 / std::max(1, std::min(15, m_prefs.refresh_hz));
+    if (m_overlay_timer->GetInterval() != ms) m_overlay_timer->Start(ms);
+    if (!m_client) return;
+    uint64_t gen = 0;
+    const int radars = m_client->RadarCount();
+    for (int i = 0; i < radars; ++i)
+      if (RadarState* st = m_client->StateAt(i)) gen += st->Generation();
+    if (gen == m_overlay_gen) return;
+    m_overlay_gen = gen;
+    const int n = GetCanvasCount();
+    for (int c = 0; c < (n > 0 ? n : 1); ++c) {
+      if (!OverlayOn(c)) continue;
+      wxWindow* w = n > 0 ? GetCanvasByIndex(c) : GetOCPNCanvasWindow();
+      if (w) RequestRefresh(w);
+    }
+  });
+  m_overlay_timer->Start(200);
+
   // Capabilities.
   //
   // WANTS_NMEA_EVENTS is what gets us SetPositionFixEx at all:
@@ -627,6 +651,10 @@ bool mayara_pi::DeInit() {
   DestroyChartMenu();
   // Destroy the window first (synchronously) so its panels' timers stop calling
   // into the client before we free it.
+  if (m_overlay_timer) {
+    m_overlay_timer->Stop();
+    m_overlay_timer.reset();
+  }
   if (m_heartbeat) {
     m_heartbeat->Stop();
     m_heartbeat.reset();
@@ -2476,7 +2504,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       dpage, wxID_ANY,
       _("Floating windows only -- a docked one already sits inside OpenCPN's "
         "own window, on top of nothing else."));
-  thint->Wrap(330);
+  thint->Wrap(DipOf(thint, 330));
   dbox->Add(thint, 0, wxALL, 8);
 
   // 7pt as the floor: anything below reads as unreadably small, so rather
@@ -2505,7 +2533,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
   auto* fhint = new wxStaticText(
       dpage, wxID_ANY,
       _("Applies to the radar controls (PPI window and chart menu)."));
-  fhint->Wrap(330);
+  fhint->Wrap(DipOf(fhint, 330));
   dbox->Add(fhint, 0, wxALL, 8);
 
   dbox->Add(new wxStaticLine(dpage), 0, wxEXPAND | wxALL, 8);

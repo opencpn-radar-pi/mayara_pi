@@ -2,6 +2,8 @@
  * mayara_pi - radar-image panel.
  *****************************************************************************/
 #include "RadarDisplayPanel.h"
+
+#include "LabelPlacer.h"
 #include "WxCompat.h"
 
 #include <chrono>
@@ -49,6 +51,25 @@ void StrokeCircle(wxDC& dc, int cx, int cy, int r) {
   dc.DrawLines(static_cast<int>(pts.size()), pts.data());
 #else
   dc.DrawCircle(cx, cy, r);
+#endif
+}
+
+// A small filled circle in the current brush and pen. wxQt draws DrawCircle's
+// fill white whatever the brush, so there it is a polygon.
+void FillCircle(wxDC& dc, const wxPoint& c, int r) {
+#ifdef __WXQT__
+  if (r <= 0) return;
+  const int n = std::max(12, std::min(64, r * 2));
+  std::vector<wxPoint> pts(static_cast<size_t>(n));
+  for (int i = 0; i < n; ++i) {
+    const double a = 2 * M_PI * i / n;
+    pts[static_cast<size_t>(i)] =
+        wxPoint(c.x + static_cast<int>(std::lround(r * std::cos(a))),
+                c.y + static_cast<int>(std::lround(r * std::sin(a))));
+  }
+  dc.DrawPolygon(n, pts.data());
+#else
+  dc.DrawCircle(c, r);
 #endif
 }
 
@@ -972,7 +993,9 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
   }
 
   // AIS targets: a bearing/range-placed triangle pointing along its COG, with
-  // a small name + course/speed label.
+  // a small name + course/speed label. Markers are drawn first, then the
+  // labels in order of importance wherever they fit (LabelPlacer): in a
+  // harbour, labelling every ship buries them all.
   if (m_layers.ais && has_heading && report_m > 0) {
     ArrayOfPlugIn_AIS_Targets* arr = GetAISTargetArray();
     if (arr) {
@@ -990,6 +1013,17 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
       const wxColour col_active = gcol("TEAL1", wxColour(0, 150, 150));
       const wxColour col_noname = gcol("CHYLW", wxColour(255, 220, 0));
       const wxColour col_danger = gcol("URED", wxColour(210, 0, 0));
+      // Marker sizes are in DIPs: raw pixels are specks on a tablet.
+      const double u = FromDIP(100) / 100.0;
+      const int gap = FromDIP(8), marker_r = FromDIP(6);
+      const int line_h = dc.GetCharHeight();
+
+      struct Label {
+        wxString line1, line2;
+        wxColour col;
+      };
+      std::vector<Label> labels;
+      std::vector<LabelRequest> reqs;
       for (size_t i = 0; i < arr->GetCount(); ++i) {
         PlugIn_AIS_Target* t = arr->Item(i);
         if (!t) continue;
@@ -1007,6 +1041,8 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
         const double a = (course - up_bearing) * M_PI / 180.0;
         const double ca = std::cos(a), sa = std::sin(a);
         auto rot = [&](double dx, double dy) {
+          dx *= u;
+          dy *= u;
           return wxPoint(p.x + static_cast<int>(std::lround(dx * ca - dy * sa)),
                          p.y + static_cast<int>(std::lround(dx * sa + dy * ca)));
         };
@@ -1016,8 +1052,11 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
         wxString name = wxString::FromUTF8(t->ShipName);
         name.Replace("@", " ");  // AIS pads names with '@'
         name.Trim().Trim(false);
+        // OpenCPN's stand-in until a static report names the ship.
+        if (name.IsSameAs("Unknown", false)) name.clear();
+        const bool named = !name.IsEmpty();
         const wxColour fill =
-            danger ? col_danger : (name.IsEmpty() ? col_noname : col_active);
+            danger ? col_danger : (named ? col_active : col_noname);
 
         // COG/SOG predictor vector (10 minutes), like OpenCPN's.
         if (moving) {
@@ -1025,7 +1064,7 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
           const double pred_px = pred_m * geo;
           const wxPoint e2(p.x + static_cast<int>(std::lround(pred_px * sa)),
                            p.y - static_cast<int>(std::lround(pred_px * ca)));
-          dc.SetPen(wxPen(fill, 1));
+          dc.SetPen(wxPen(fill, std::max(1, FromDIP(1))));
           dc.DrawLine(p.x, p.y, e2.x, e2.y);
         }
 
@@ -1038,26 +1077,45 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
           wxPoint kite[4] = {rot(-5, 6), rot(0, -13), rot(5, 6), rot(0, back)};
           dc.DrawPolygon(4, kite);
         } else {
-          dc.DrawCircle(p, 5);  // stationary/anchored target
+          FillCircle(dc, p, FromDIP(5));  // stationary/anchored target
         }
 
         // Label: ship name (or MMSI), plus COG/SOG when moving.
-        if (name.IsEmpty() && t->MMSI) name = wxString::Format("%d", t->MMSI);
-        wxString line2;
+        Label lab;
+        lab.line1 = named ? name
+                          : (t->MMSI ? wxString::Format("%d", t->MMSI)
+                                     : wxString());
         if (moving)
-          line2 = wxString::Format(L"%03.0f° %.1fkn",
-                                   (t->COG >= 0 && t->COG < 360) ? t->COG : 0.0,
-                                   t->SOG);
-        dc.SetTextForeground(fill);
-        int ty = p.y + 8;
-        if (!name.IsEmpty()) {
-          dc.DrawText(name, p.x + 8, ty);
-          ty += label_font.GetPixelSize().y + 1;
+          lab.line2 = wxString::Format(
+              L"%03.0f\u00B0 %.1fkn",
+              (t->COG >= 0 && t->COG < 360) ? t->COG : 0.0, t->SOG);
+        lab.col = fill;
+        int w = 0, h = 0;
+        for (const wxString* line : {&lab.line1, &lab.line2}) {
+          if (line->IsEmpty()) continue;
+          w = std::max(w, dc.GetTextExtent(*line).x);
+          h += line_h;
         }
-        if (!line2.IsEmpty()) dc.DrawText(line2, p.x + 8, ty);
+        // Danger first, then named ships, then moving ones; nearest first
+        // within each.
+        const double rank = danger ? 0 : (named ? 1 : 3) + (moving ? 0 : 1);
+        reqs.push_back({p.x, p.y, w, h, rank * 1e6 + rng_m});
+        labels.push_back(lab);
         delete t;  // core allocates fresh copies per call
       }
       delete arr;
+
+      const std::vector<LabelPlacement> at = PlaceLabels(reqs, gap, marker_r);
+      for (size_t i = 0; i < at.size(); ++i) {
+        if (!at[i].placed) continue;
+        dc.SetTextForeground(labels[i].col);
+        int ty = at[i].y;
+        for (const wxString* line : {&labels[i].line1, &labels[i].line2}) {
+          if (line->IsEmpty()) continue;
+          dc.DrawText(*line, at[i].x, ty);
+          ty += line_h;
+        }
+      }
     }
   }
 
