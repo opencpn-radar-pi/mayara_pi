@@ -154,6 +154,7 @@ void ThemeWindow(wxWindow* w, const MayaraTheme& t) {
     SetPointSizeOf(f, t.menu_font_pt);
     w->SetFont(f);
   }
+  SyncQtPalette(w);
   for (wxWindow* c : w->GetChildren()) ThemeWindow(c, t);
 }
 
@@ -1864,6 +1865,7 @@ void ControlsBody::AddZone(wxSizer* outer, const ControlDef& def) {
       // can see, which is how the fields came across as broken.
       f->SetBackgroundColour(*editing ? m_theme.lozenge_bg : m_theme.panel_bg);
       f->SetForegroundColour(*editing ? m_theme.text : m_theme.dim_text);
+      SyncQtPalette(f);
       f->Refresh();
     }
     edit->SetLabel(*editing ? _("Cancel") : _("Edit"));
@@ -2168,7 +2170,12 @@ wxSizer* ControlsPanel::MakeCloseRow(const wxString& title) {
     if (m_on_settings) m_on_settings();
   });
   row->Add(gear, 0, wxTOP | wxBOTTOM | wxLEFT, 4);
+  // U+2715 is missing from Android's fonts (a box there); U+00D7 is in all.
+#ifdef __WXQT__
+  auto* close = new ThemedButton(this, wxT("\u00D7"), m_theme, /*toggle=*/false);
+#else
   auto* close = new ThemedButton(this, wxT("✕"), m_theme, /*toggle=*/false);
+#endif
   close->SetToolTip(_("Hide controls"));
   close->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
     if (m_on_close) m_on_close();

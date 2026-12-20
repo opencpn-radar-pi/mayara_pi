@@ -18,6 +18,12 @@
 #include <algorithm>
 #include <cmath>
 
+#ifdef __WXQT__
+#include <QtGui/QColor>
+#include <QtGui/QPalette>
+#include <QtWidgets/QWidget>
+#endif
+
 // FromDIP() arrived with wx 3.1.1 (the 3.1.0 snapshot above lacks it).
 #if wxCHECK_VERSION(3, 1, 1)
 #define MAYARA_WX_HAS_DIP 1
@@ -101,6 +107,33 @@ inline void SetPointSizeOf(wxFont& f, int pt) {
   }
   f.SetPixelSize(
       wxSize(0, std::max(1, static_cast<int>(std::lround(pt * ppi / 72.0)))));
+}
+
+// wxQt 3.1.0 keeps a window's colours on the wx side and never hands them to
+// the Qt widget, which goes on drawing its text in the palette's black: the
+// controls panel's labels and values were black on near-black. This copies
+// them into the widget's palette -- foreground for text, background for the
+// base of a text field. Elsewhere SetForegroundColour() and friends already
+// do the job, and this does nothing.
+inline void SyncQtPalette(wxWindow* w) {
+#ifdef __WXQT__
+  QWidget* q = w ? w->GetHandle() : nullptr;
+  if (!q) return;
+  auto qc = [](const wxColour& c) {
+    return QColor(c.Red(), c.Green(), c.Blue(), c.Alpha());
+  };
+  QPalette p = q->palette();
+  const wxColour fg = w->GetForegroundColour(), bg = w->GetBackgroundColour();
+  if (fg.IsOk()) {
+    p.setColor(QPalette::WindowText, qc(fg));
+    p.setColor(QPalette::Text, qc(fg));
+    p.setColor(QPalette::ButtonText, qc(fg));
+  }
+  if (bg.IsOk()) p.setColor(QPalette::Base, qc(bg));
+  q->setPalette(p);
+#else
+  (void)w;
+#endif
 }
 
 #endif  // MAYARA_WX_COMPAT_H_

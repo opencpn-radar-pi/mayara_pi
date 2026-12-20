@@ -366,7 +366,7 @@ the first release with plugin API 1.21 (5.12 stops at 1.20); without it the
 plugin does not load at all. Tested in OpenCPN 5.14.2 from Google Play on an
 Android 14 emulator: wxQt there fills very large circles even with a
 transparent brush (range rings are drawn as polylines), and its fonts are
-sized in pixels, so font sizes go through `PointSizeOf`/`SetPointSizeOf`.
+sized in pixels, so font sizes go through `PointSizeOf`/`SetPointSizeOf`. Its `wxPopupWindow` is an empty stub, so the dropdowns and the angle slider use `TransientPopup`, a plain child window there; and window colours never reach the Qt widgets, so `SyncQtPalette` copies them.
 
 ## Radars that skip angles
 

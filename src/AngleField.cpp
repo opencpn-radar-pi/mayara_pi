@@ -2,6 +2,7 @@
  * mayara_pi - an angle, shown and edited in degrees. See AngleField.h.
  *****************************************************************************/
 #include "AngleField.h"
+#include "PopupCompat.h"
 #include "WxCompat.h"
 
 #include <algorithm>
@@ -35,11 +36,11 @@ int ClampInt(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 // The tall slider a tap on an AngleField opens. Owner-drawn and transient,
 // like ThemedChoicePopup, and for the same reasons dismissed by watching the
 // real mouse state rather than by the base class's capture and focus paths.
-class AnglePopup : public wxPopupTransientWindow {
+class AnglePopup : public TransientPopup {
  public:
   AnglePopup(AngleField* field, const MayaraTheme& theme, const wxString& title,
              double deg)
-      : wxPopupTransientWindow(field, wxBORDER_NONE),
+      : TransientPopup(field, wxBORDER_NONE),
         m_field(field),
         m_theme(theme),
         m_title(title),
@@ -92,7 +93,7 @@ class AnglePopup : public wxPopupTransientWindow {
     int y = a.GetTop() + a.height / 2 - h / 2;
     x = ClampInt(x, area.GetLeft(), std::max(area.GetLeft(), area.GetRight() - w));
     y = ClampInt(y, area.GetTop(), std::max(area.GetTop(), area.GetBottom() - h));
-    Move(x, y);
+    MoveOnScreen(wxPoint(x, y));
     Layout();
     Popup();
     m_watch.Start(30);
@@ -321,8 +322,9 @@ class AnglePopup : public wxPopupTransientWindow {
       }
       return;
     }
-    const wxPoint at = wxGetMousePosition();
-    if (ms.LeftIsDown() && !GetScreenRect().Contains(at)) {
+    wxPoint at = wxGetMousePosition();
+    if ((ms.LeftIsDown() && !GetScreenRect().Contains(at)) ||
+        TakeOutsidePress(&at)) {
       // Only a press on the field itself must not reopen the slider on its
       // release; a press anywhere else just closes it.
       m_reopen_suppressed =

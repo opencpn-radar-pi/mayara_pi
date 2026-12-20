@@ -1007,6 +1007,16 @@ void mayara_pi::SaveWindowState() {
   cfg->Flush();
 }
 
+// `r` made to fit `area`: no larger than it, and moved onto it if it hangs off.
+static wxRect FitInArea(wxRect r, const wxRect& area) {
+  if (area.IsEmpty()) return r;
+  r.width = std::min(r.width, area.width);
+  r.height = std::min(r.height, area.height);
+  r.x = std::max(area.x, std::min(r.x, area.GetRight() - r.width + 1));
+  r.y = std::max(area.y, std::min(r.y, area.GetBottom() - r.height + 1));
+  return r;
+}
+
 bool mayara_pi::RestoreWindowGeometry() {
   wxFileConfig* cfg = GetOCPNConfigObject();
   if (!cfg) return false;
@@ -1021,8 +1031,13 @@ bool mayara_pi::RestoreWindowGeometry() {
     if (cfg->Read(wxString::Format("Win%d_x", k), &x) &&
         cfg->Read(wxString::Format("Win%d_y", k), &y) &&
         cfg->Read(wxString::Format("Win%d_w", k), &w) &&
-        cfg->Read(wxString::Format("Win%d_h", k), &h) && w > 80 && h > 80)
-      m_windows[i]->SetWindowRect(wxRect(x, y, w, h));
+        cfg->Read(wxString::Format("Win%d_h", k), &h) && w > 80 && h > 80) {
+      // Saved on another display, or before a resolution change, it may not
+      // fit where it is now: keep it on the screen.
+      const wxRect area =
+          wxDisplay(DisplayIndexOf(m_windows[i])).GetClientArea();
+      m_windows[i]->SetWindowRect(FitInArea(wxRect(x, y, w, h), area));
+    }
   }
   return true;
 }
@@ -3370,7 +3385,13 @@ void mayara_pi::RebuildWindows() {
       // Debian trixie with the PPI unticked, leaving just the controls.
       const long style = (wxDEFAULT_FRAME_STYLE & ~wxMINIMIZE_BOX) |
                          (m_ppi_stay_on_top ? wxFRAME_FLOAT_ON_PARENT : 0);
-      const wxSize initial = DipOf(m_parent_window, wxSize(880, 560));
+      // No larger than the screen: on a tablet 880 x 560 DIPs is wider and
+      // taller than the display, and the icon bar at the right edge, with the
+      // controls' menu button, was off it.
+      wxSize initial = DipOf(m_parent_window, wxSize(880, 560));
+      const wxRect area =
+          wxDisplay(DisplayIndexOf(m_parent_window)).GetClientArea();
+      if (!area.IsEmpty()) initial.DecTo(area.GetSize());
       auto* frame = new wxFrame(m_parent_window, wxID_ANY, wxEmptyString,
                                 wxDefaultPosition, initial, style);
       win = new MayaraPpiWindow(frame, m_client.get(), grp);
