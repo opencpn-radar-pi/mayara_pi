@@ -822,7 +822,11 @@ void ControlsBody::AddControl(wxSizer* content, const ControlDef& d) {
   Described(d, [&]() {
     if (d.isReadOnly)
       AddReadonly(content, d);
-    else if (d.dataType == "number" && d.units == "rad")
+    // An angle whose Auto also takes an offset (adjusted over autoAdjust
+    // Min..Max while Auto stays on) needs the generic editor's two-range
+    // handling; AngleField has one fixed range. No radar advertises that yet.
+    else if (d.dataType == "number" && d.units == "rad" &&
+             !(d.hasAuto && d.hasAutoAdjustable))
       AddAngle(content, d);
     else if (d.dataType == "number")
       AddNumber(content, d);
@@ -1673,7 +1677,13 @@ void ControlsBody::AddSector(wxSizer* outer, const ControlDef& def) {
   box->Add(new wxStaticText(this, wxID_ANY,
                             ServerControlName(def)),
            0, wxLEFT | wxTOP, 4);
-  auto dirty = std::make_shared<bool>(false);
+  // What the operator has changed since the last Save, each on its own: a
+  // changed part is frozen at the operator's choice and sent as chosen, an
+  // untouched one keeps following the radar and goes back as the radar said.
+  struct Edits {
+    bool start = false, end = false, enabled = false;
+  };
+  auto edits = std::make_shared<Edits>();
 
   const AngleScale scale = ScaleOf(def);
   const wxString name = ServerControlName(def);
@@ -1688,14 +1698,16 @@ void ControlsBody::AddSector(wxSizer* outer, const ControlDef& def) {
   auto* aEnd = new AngleField(this, m_theme, scale, name);
   row->Add(aEnd, 0, wxALIGN_CENTER_VERTICAL);
   box->Add(row, 0, wxEXPAND | wxLEFT | wxBOTTOM, 4);
-  for (AngleField* f : {aStart, aEnd}) {
-    f->Bind(wxEVT_SLIDER, [dirty](wxCommandEvent&) { *dirty = true; });
-    f->Bind(wxEVT_TEXT_ENTER, [dirty](wxCommandEvent&) { *dirty = true; });
-  }
+  // Only a settled change counts (TEXT_ENTER): live movement is not an edit
+  // yet, and Escape puts the value back with a plain SLIDER event.
+  aStart->Bind(wxEVT_TEXT_ENTER,
+               [edits](wxCommandEvent&) { edits->start = true; });
+  aEnd->Bind(wxEVT_TEXT_ENTER, [edits](wxCommandEvent&) { edits->end = true; });
 
   auto* brow = new wxBoxSizer(wxHORIZONTAL);
   auto* en = new ThemedButton(this, _("Enabled"), m_theme, /*toggle=*/true);
-  en->Bind(wxEVT_TOGGLEBUTTON, [dirty](wxCommandEvent&) { *dirty = true; });
+  en->Bind(wxEVT_TOGGLEBUTTON,
+           [edits](wxCommandEvent&) { edits->enabled = true; });
   brow->Add(en, 1, wxALL, 2);
   // Edit puts drag handles on the picture. Off by default: a zone you can move
   // by brushing the display is a zone you will move by accident.
@@ -1706,32 +1718,30 @@ void ControlsBody::AddSector(wxSizer* outer, const ControlDef& def) {
   box->Add(brow, 0, wxEXPAND);
   outer->Add(box, 0, wxEXPAND | wxALL, 4);
 
-  save->Bind(wxEVT_BUTTON, [this, id, dirty, aStart, aEnd, en](wxCommandEvent&) {
-    // An angle left where the radar has it goes back exactly as the radar
-    // reported it: the field shows it on its own grid (whole degrees when the
-    // schema gives no step), and saving only Enabled must not round the bounds.
+  save->Bind(wxEVT_BUTTON, [this, id, edits, aStart, aEnd, en](wxCommandEvent&) {
+    // An untouched bound goes back exactly as the radar last reported it, not
+    // as the field shows it on its own grid (whole degrees when the schema
+    // gives no step): saving only Enabled must not round or revert the bounds.
     const ControlValue v = controls()->Value(id);
-    auto rad_of = [](const AngleField* f, double read_rad) {
-      return f->GetDegrees() == f->Scale().Snap(RadToDeg(read_rad))
-                 ? read_rad
-                 : DegToRad(f->GetDegrees());
-    };
+    const double start =
+        edits->start ? DegToRad(aStart->GetDegrees()) : v.value;
+    const double end = edits->end ? DegToRad(aEnd->GetDegrees()) : v.endValue;
+    const bool enabled =
+        edits->enabled || !v.has_enabled ? en->GetValue() : v.enabled;
     char buf[160];
     std::snprintf(buf, sizeof(buf),
                   "{\"value\":%s,\"endValue\":%s,\"enabled\":%s}",
-                  JsonNum(rad_of(aStart, v.value)).c_str(),
-                  JsonNum(rad_of(aEnd, v.endValue)).c_str(),
-                  en->GetValue() ? "true" : "false");
+                  JsonNum(start).c_str(), JsonNum(end).c_str(),
+                  enabled ? "true" : "false");
     Set(id, buf);
-    *dirty = false;
+    *edits = Edits();
   });
 
-  m_updaters.push_back([this, id, dirty, aStart, aEnd, en]() {
-    if (*dirty) return;
-    ControlValue v = controls()->Value(id);
-    aStart->SetDegrees(RadToDeg(v.value));
-    aEnd->SetDegrees(RadToDeg(v.endValue));
-    if (v.has_enabled) en->SetValue(v.enabled);
+  m_updaters.push_back([this, id, edits, aStart, aEnd, en]() {
+    const ControlValue v = controls()->Value(id);
+    if (!edits->start) aStart->SetDegrees(RadToDeg(v.value));
+    if (!edits->end) aEnd->SetDegrees(RadToDeg(v.endValue));
+    if (!edits->enabled && v.has_enabled) en->SetValue(v.enabled);
   });
 }
 
