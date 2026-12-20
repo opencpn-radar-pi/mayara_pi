@@ -1707,11 +1707,20 @@ void ControlsBody::AddSector(wxSizer* outer, const ControlDef& def) {
   outer->Add(box, 0, wxEXPAND | wxALL, 4);
 
   save->Bind(wxEVT_BUTTON, [this, id, dirty, aStart, aEnd, en](wxCommandEvent&) {
+    // An angle left where the radar has it goes back exactly as the radar
+    // reported it: the field shows it on its own grid (whole degrees when the
+    // schema gives no step), and saving only Enabled must not round the bounds.
+    const ControlValue v = controls()->Value(id);
+    auto rad_of = [](const AngleField* f, double read_rad) {
+      return f->GetDegrees() == f->Scale().Snap(RadToDeg(read_rad))
+                 ? read_rad
+                 : DegToRad(f->GetDegrees());
+    };
     char buf[160];
     std::snprintf(buf, sizeof(buf),
                   "{\"value\":%s,\"endValue\":%s,\"enabled\":%s}",
-                  JsonNum(DegToRad(aStart->GetDegrees())).c_str(),
-                  JsonNum(DegToRad(aEnd->GetDegrees())).c_str(),
+                  JsonNum(rad_of(aStart, v.value)).c_str(),
+                  JsonNum(rad_of(aEnd, v.endValue)).c_str(),
                   en->GetValue() ? "true" : "false");
     Set(id, buf);
     *dirty = false;

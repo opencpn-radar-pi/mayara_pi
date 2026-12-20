@@ -16,6 +16,7 @@
 #define MAYARA_ANGLE_FIELD_H_
 
 #include <wx/control.h>
+#include <wx/timer.h>
 #include <wx/wx.h>
 
 #include "AngleScale.h"
@@ -49,6 +50,7 @@ class AngleField : public wxControl {
   void OnKeyDown(wxKeyEvent&);
   void OnWheel(wxMouseEvent&);
   void Open();
+  void ForgetClosingPress();
   void Send(const wxEventType& type);
 
   MayaraTheme m_theme;
@@ -60,8 +62,10 @@ class AngleField : public wxControl {
   bool m_pressed_here = false;
   bool m_suppress_next_open = false;
   // The slider was just closed by a press on this field whose LEFT_DOWN has
-  // not been delivered yet; that LEFT_DOWN takes it as its own.
+  // not been delivered yet; that LEFT_DOWN takes it as its own. Lasts only
+  // until that press ends: m_release_watch polls the button and drops it.
   bool m_closed_by_this_press = false;
+  wxTimer m_release_watch;
   // Events queued by Send() and not yet delivered. While any are, the value
   // they report must not be overwritten by a refresh from the model.
   int m_pending_sends = 0;

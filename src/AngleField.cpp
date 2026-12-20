@@ -471,7 +471,7 @@ AngleField::AngleField(wxWindow* parent, const MayaraTheme& theme,
     // already closed it for this very press (it saw the press on the field
     // before this event arrived). Any other press is a fresh tap.
     m_suppress_next_open = m_popup != nullptr || m_closed_by_this_press;
-    m_closed_by_this_press = false;
+    ForgetClosingPress();
   });
   Bind(wxEVT_LEFT_UP, &AngleField::OnClick, this);
   Bind(wxEVT_LEAVE_WINDOW, [this](wxMouseEvent& e) {
@@ -479,6 +479,16 @@ AngleField::AngleField(wxWindow* parent, const MayaraTheme& theme,
     e.Skip();
   });
   Bind(wxEVT_KEY_DOWN, &AngleField::OnKeyDown, this);
+  // The press that closed the slider may never reach this field: it can slide
+  // off before LEFT_DOWN or end elsewhere. Follow the button itself, and once
+  // it is up, drop the flag after any mouse events still queued for that
+  // press have been handled.
+  m_release_watch.SetOwner(this);
+  Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+    if (wxGetMouseState().LeftIsDown()) return;
+    m_release_watch.Stop();
+    CallAfter([this] { ForgetClosingPress(); });
+  });
   Bind(wxEVT_SET_FOCUS, [this](wxFocusEvent& e) {
     Refresh();
     e.Skip();
@@ -544,6 +554,7 @@ void AngleField::PopupClosed(bool keep, bool reopen_suppressed) {
   // (m_pressed_here is still false), that event belongs to the press which
   // closed the slider; once it has, the flag above already covers it.
   m_closed_by_this_press = reopen_suppressed && !m_pressed_here;
+  if (m_closed_by_this_press) m_release_watch.Start(30);
   if (!keep && m_deg != m_before) {
     m_deg = m_before;
     Send(wxEVT_SLIDER);  // live listeners follow the value back
@@ -551,6 +562,11 @@ void AngleField::PopupClosed(bool keep, bool reopen_suppressed) {
     Send(wxEVT_TEXT_ENTER);
   }
   Refresh();
+}
+
+void AngleField::ForgetClosingPress() {
+  m_closed_by_this_press = false;
+  m_release_watch.Stop();
 }
 
 void AngleField::Open() {
@@ -564,7 +580,7 @@ void AngleField::Open() {
 void AngleField::OnClick(wxMouseEvent&) {
   const bool fire = m_pressed_here;
   m_pressed_here = false;
-  m_closed_by_this_press = false;
+  ForgetClosingPress();
   SetFocus();
   if (m_suppress_next_open) {
     // The release of the press that closed the slider (or is closing it, if
