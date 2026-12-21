@@ -4000,9 +4000,10 @@ bool mayara_pi::DrawRadarOverlay(int index, PlugIn_ViewPort* vp,
 
   OverlayTex& t = m_overlay_tex[index];
   // A context OpenCPN replaced took the texture with it: make a new one and
-  // upload again. (A name is only a texture once bound, which the upload
-  // below does, so a fresh name passes this from the next frame on.)
-  if (t.tex == 0 || !glIsTexture(t.tex)) {
+  // upload again. Only a name that was uploaded to is checked -- a name is
+  // a texture once bound, and one still waiting for its first picture is not.
+  if (t.tex != 0 && t.gen != ~0ull && !glIsTexture(t.tex)) t.tex = 0;
+  if (t.tex == 0) {
     glGenTextures(1, &t.tex);
     t.gen = ~0ull;
   }

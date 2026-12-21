@@ -277,7 +277,8 @@ MayaraPpiWindow::MayaraPpiWindow(wxWindow* parent, MayaraClient* client,
     if (!p) return;
     if (!m_show_all) {
       m_chosen = p;
-      if (m_radar_set && m_client) m_radar_set(m_client->RadarId(ri));
+      const std::string id = m_client ? m_client->RadarId(ri) : std::string();
+      if (m_radar_set && !id.empty()) m_radar_set(id);
     }
     if (m_radars.size() > 1) SoloPicture(p);
     if (controls->IsShown() && controls->SingleControl().empty())
@@ -321,8 +322,12 @@ void MayaraPpiWindow::SetRadarChoiceHandlers(
           // before the mode, so single mode is never stored with an old id.
           if (!on) {
             m_chosen = FocusedPanel();
-            if (m_radar_set && m_client && m_chosen)
-              m_radar_set(m_client->RadarId(m_chosen->RadarIndex()));
+            // While the client reconnects the roster is empty: keep the
+            // saved choice rather than store an empty id.
+            const std::string id =
+                m_client && m_chosen ? m_client->RadarId(m_chosen->RadarIndex())
+                                     : std::string();
+            if (m_radar_set && !id.empty()) m_radar_set(id);
           }
           if (m_all_set) m_all_set(on);
           // The open menu keeps its picture soloed either way; the grid
