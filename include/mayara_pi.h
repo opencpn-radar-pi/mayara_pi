@@ -24,6 +24,16 @@
 #include "RadarPalette.h"
 #include "RadarDisplayPanel.h"  // PpiPrefs, ZoneEdit
 
+// Whether the plugin can download, update and run a mayara-server of its own.
+// Not on Android: there is no server build for it, and an app may not start
+// a downloaded executable. There the plugin only connects to a server on the
+// network, and none of that code (MayaraServer, LocalServerHttp) is built.
+#ifdef __OCPN__ANDROID__
+#define MAYARA_LOCAL_SERVER 0
+#else
+#define MAYARA_LOCAL_SERVER 1
+#endif
+
 class GlOverlay;
 
 // Forward declarations keep implementation types out of this header.
@@ -117,19 +127,23 @@ class mayara_pi : public opencpn_plugin_121 {
   void UpdateAccessDialog();  // live status while approval is pending
   // Persist a token or pending request the client has just obtained.
   void SyncAccessConfig();
+#if MAYARA_LOCAL_SERVER
   // Point the client at the mayara-server we run ourselves, or clear it.
   void SyncLocalServerUrl();
   // Clears the remembered fast-reconnect address when it is the local
   // server's and "Run it here" is now off. See mayara_pi.cpp for why.
   void ForgetLocalServerIfDisabled();
+#endif
   // OpenCPN's own Signal K connection, as a discovery hint. Empty if none.
   std::string OpenCpnSignalKUrl() const;
   // Raise a guard-zone alarm with OpenCPN when the server reports a new one.
   void PollGuardAlarms();
   // One short chime for a newly-raised guard-zone alarm; see PollGuardAlarms.
   void PlayGuardAlarmSound();
+#if MAYARA_LOCAL_SERVER
   // Ask, once per release, whether to install a newer local mayara-server.
   void MaybeOfferServerUpdate();
+#endif
   void LoadConfig();
   void SaveConfig();
   void SaveWindowState();          // visibility + geometry of the PPI windows
@@ -181,8 +195,10 @@ class mayara_pi : public opencpn_plugin_121 {
   bool m_windows_visible = false;  // user's show/hide intent for the windows
   int m_windows_radar_count = -1;  // radar count the windows were built for
   std::unique_ptr<MayaraClient> m_client;
+#if MAYARA_LOCAL_SERVER
   std::unique_ptr<MayaraServer> m_server;  // optional local mayara-server
   std::string m_update_declined;  // release tag the user said "later" to
+#endif
   PI_ColorScheme m_color_scheme = PI_GLOBAL_COLOR_SCHEME_DAY;
   float m_radar_intensity = 1.0f;
   // What each canvas overlays: kOverlayNone, kOverlayAll, or a radar index.

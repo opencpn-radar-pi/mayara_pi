@@ -56,7 +56,9 @@
 
 #include "MayaraClient.h"
 #include "RadarPalette.h"
+#if MAYARA_LOCAL_SERVER
 #include "MayaraServer.h"
+#endif
 #include "MayaraTheme.h"
 #include "ControlsPanel.h"
 #include "PpiWindow.h"
@@ -462,6 +464,7 @@ int mayara_pi::Init() {
   }
 
 
+#if MAYARA_LOCAL_SERVER
   // Optional mayara-server of our own: start it before the client so it is
   // already listening on loopback by the time discovery runs.
   m_server = std::make_unique<MayaraServer>(this);
@@ -472,6 +475,7 @@ int mayara_pi::Init() {
   ForgetLocalServerIfDisabled();
   if (m_server->Enabled()) m_server->Start();
   m_server->CheckLatest();  // silent when github.com is unreachable
+#endif
 
   m_client = std::make_unique<MayaraClient>(MayaraExplicitUrl(),
                                             kMayaraServerFallback);
@@ -479,7 +483,9 @@ int mayara_pi::Init() {
     m_client->SetRememberedUrl(m_saved_server_url);  // fast reconnect
   if (!m_explicit_server_url.empty())
     m_client->SetServerUrl(m_explicit_server_url);   // Settings override wins
+#if MAYARA_LOCAL_SERVER
   SyncLocalServerUrl();
+#endif
   m_client->SetHintUrl(OpenCpnSignalKUrl());
   m_client->SetClientId(m_client_id);
   if (!m_sk_token.empty())
@@ -495,10 +501,12 @@ int mayara_pi::Init() {
   // 1 Hz heartbeat: re-open windows persisted as shown once radars appear, and
   // keep a live geometry snapshot for saving (independent of a GPS fix).
   m_heartbeat = std::make_unique<CallbackTimer>([this]() {
+#if MAYARA_LOCAL_SERVER
     if (m_server) {
       m_server->Poll();  // weekly release check + notice a died-on-us server
       MaybeOfferServerUpdate();
     }
+#endif
     SyncAccessConfig();
     if (m_windows_visible && m_windows.empty() && m_client &&
         m_client->RadarCount() > 0) {
@@ -594,8 +602,12 @@ int mayara_pi::Init() {
         // locator's -- offering to go looking for a server would just be
         // wrong. If our own server is enabled but not running (the port was
         // taken, it crashed), the dialog is still the right thing to show.
+#if MAYARA_LOCAL_SERVER
         const bool own_server_up =
             m_server && m_server->Enabled() && m_server->Running();
+#else
+        const bool own_server_up = false;
+#endif
         if (m_no_radar_ticks >= 10 && !own_server_up && !m_search_dialog &&
             !m_search_dismissed)
           ShowSearchDialog();
@@ -685,7 +697,9 @@ bool mayara_pi::DeInit() {
     m_client->Stop();
     m_client.reset();
   }
+#if MAYARA_LOCAL_SERVER
   m_server.reset();  // stops the local mayara-server if we started one
+#endif
   // Drain any pending (possibly cross-thread) log records now, while this
   // plugin's dylib -- and the string literals its log records point at -- is
   // still mapped. Otherwise OpenCPN flushes them on a later idle tick after
@@ -905,9 +919,11 @@ void mayara_pi::LoadConfig() {
   wxString xurl;
   cfg->Read("ExplicitServerUrl", &xurl);
   m_explicit_server_url = std::string(xurl.mb_str());
+#if MAYARA_LOCAL_SERVER
   wxString declined;
   cfg->Read("LocalServerUpdateDeclined", &declined);
   m_update_declined = std::string(declined.mb_str());
+#endif
   // Signal K device access.
   wxString s;
   cfg->Read("SignalKClientId", &s);
@@ -1202,8 +1218,10 @@ void mayara_pi::SaveConfig() {
   cfg->Write("ServerUrl", wxString::FromUTF8(m_saved_server_url.c_str()));
   cfg->Write("ExplicitServerUrl",
              wxString::FromUTF8(m_explicit_server_url.c_str()));
+#if MAYARA_LOCAL_SERVER
   cfg->Write("LocalServerUpdateDeclined",
              wxString::FromUTF8(m_update_declined.c_str()));
+#endif
   cfg->Flush();
 }
 
@@ -2038,6 +2056,7 @@ void mayara_pi::RaisePpiWindows() {
   SetToolbarItemState(m_tool_id, true);
 }
 
+#if MAYARA_LOCAL_SERVER
 void mayara_pi::SyncLocalServerUrl() {
   if (!m_client) return;
   const bool use_local = m_server && m_server->Enabled() &&
@@ -2059,6 +2078,7 @@ void mayara_pi::ForgetLocalServerIfDisabled() {
   if (m_client) m_client->SetRememberedUrl("");
   SaveConfig();
 }
+#endif
 
 // The Signal K server OpenCPN is itself set up to talk to, if any. mayara is
 // commonly installed as a Signal K plugin on the same box, so an existing
@@ -2161,7 +2181,11 @@ void mayara_pi::OpenChangelog(wxWindow* parent) {
     return;
   }
 
+#if MAYARA_LOCAL_SERVER
   const wxString out_dir = m_server ? m_server->InstallDir() : wxString();
+#else
+  const wxString out_dir;  // no server install folder to put it in
+#endif
   if (out_dir.IsEmpty()) {
     wxMessageBox(_("Nowhere writable was found for the changelog page."),
                 _("Mayara"), wxOK | wxICON_WARNING, parent);
@@ -2218,6 +2242,7 @@ std::string mayara_pi::OpenCpnSignalKUrl() const {
   return "";
 }
 
+#if MAYARA_LOCAL_SERVER
 // A newer mayara-server than the one we installed: ask once per release, then
 // leave it to the Settings dialog. Never asked when offline (there is no
 // release to compare against) and never while a dialog is already up.
@@ -2240,6 +2265,7 @@ void mayara_pi::MaybeOfferServerUpdate() {
     wxMessageBox(error, _("Mayara"), wxOK | wxICON_WARNING, m_parent_window);
   SyncLocalServerUrl();
 }
+#endif
 
 // Shown when no radar is found (first boot or after ~10 s): explain the search,
 // let the user point us at a Signal K (:3000) or Mayara (:6502) server, and --
@@ -2278,6 +2304,7 @@ void mayara_pi::ShowSearchDialog() {
   auto* status = new wxStaticText(dlg, wxID_ANY, _("Still searching..."));
   top->Add(status, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
 
+#if MAYARA_LOCAL_SERVER
   // The local-server offer, with the "prefer Signal K" advice above the button
   // so there is no need for a second "are you sure?" dialog.
   auto* local = new MayaraServerPanel(dlg, m_server.get(), [this]() {
@@ -2289,6 +2316,7 @@ void mayara_pi::ShowSearchDialog() {
     ForgetLocalServerIfDisabled();
   });
   top->Add(local, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
+#endif
 
   auto* btns = new wxBoxSizer(wxHORIZONTAL);
   auto* connect = new wxButton(dlg, wxID_ANY, _("Connect"));
@@ -2391,7 +2419,9 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
   // With N radars you can spread them across 1..N windows; the per-window count
   // is N / windows (rounded up). Cap the spinner sensibly when nothing is found.
   const int max_windows = radar_count > 0 ? radar_count : 4;
+#if MAYARA_LOCAL_SERVER
   const bool have_server = m_server != nullptr;
+#endif
 
   wxDialog dlg(parent, wxID_ANY, _("Mayara Radar Settings"), wxDefaultPosition,
                wxDefaultSize, wxDEFAULT_DIALOG_STYLE);
@@ -2403,9 +2433,11 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
   // The two are mutually exclusive as far as the user is concerned, so the
   // irrelevant half is disabled rather than hidden -- hiding it makes the
   // dialog jump around, and the greyed fields still say what the choice means.
+  // Without a local server (Android) the page is the network half alone.
   auto* spage = new wxPanel(book);
   auto* sbox = new wxBoxSizer(wxVERTICAL);
 
+#if MAYARA_LOCAL_SERVER
   auto* r_local = new wxRadioButton(spage, wxID_ANY,
                                     _("Run mayara-server on this computer"),
                                     wxDefaultPosition, wxDefaultSize,
@@ -2491,6 +2523,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
   sbox->Add(lbox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 24);
 
   sbox->Add(r_net, 0, wxALL, 8);
+#endif
   auto* nbox = new wxBoxSizer(wxVERTICAL);
   auto* nrow = new wxBoxSizer(wxHORIZONTAL);
   nrow->Add(new wxStaticText(spage, wxID_ANY, _("Address:")), 0,
@@ -2507,7 +2540,9 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
         ":6502 for mayara."));
   WrapLabel(shint, 330);
   nbox->Add(shint, 0);
-  sbox->Add(nbox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 24);
+  // Indented under its radio button, when there is one.
+  sbox->Add(nbox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,
+            MAYARA_LOCAL_SERVER ? 24 : 8);
   spage->SetSizer(sbox);
   book->AddPage(spage, _("Server"));
 
@@ -2882,15 +2917,19 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
 
   top->Add(book, 1, wxEXPAND | wxALL, 8);
   auto* bottom = new wxBoxSizer(wxHORIZONTAL);
+#ifndef __ANDROID__
+  // Not on Android: there is no browser a plugin can hand the page to.
   auto* changelog_btn = new wxButton(&dlg, wxID_ANY, _("Changelog"));
   changelog_btn->Bind(wxEVT_BUTTON, [this, &dlg](wxCommandEvent&) {
     OpenChangelog(&dlg);
   });
   bottom->Add(changelog_btn, 0, wxALIGN_CENTER_VERTICAL);
+#endif
   bottom->AddStretchSpacer(1);
   bottom->Add(dlg.CreateButtonSizer(wxOK | wxCANCEL), 0);
   top->Add(bottom, 0, wxEXPAND | wxALL, 8);
 
+#if MAYARA_LOCAL_SERVER
   // Initial state from what is configured now.
   const bool run_local = have_server && m_server->Enabled();
   (run_local ? r_local : r_net)->SetValue(true);
@@ -2904,7 +2943,9 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       if (MayaraServer::Brands()[i] == o.brand) sel = static_cast<int>(i) + 1;
     brand->SetSelection(sel);
   }
+#endif
 
+#if MAYARA_LOCAL_SERVER
   // Enable/disable each half, and reflect what the local server can do now.
   auto sync = [&]() {
     const bool local = r_local->GetValue();
@@ -3016,6 +3057,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
     wxRemoveFile(file);
   });
   sync();
+#endif
 
   dlg.SetSizerAndFit(top);
   if (dlg.ShowModal() != wxID_OK) return;
@@ -3086,6 +3128,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
     if (m_chart_menu) m_chart_menu->ApplyTheme(ThemeFor(m_color_scheme, m_menu_font_pt));
   }
 
+#if MAYARA_LOCAL_SERVER
   if (have_server) {
     MayaraServer::LocalOptions o;
     o.allow_wifi = cb_wifi->GetValue();
@@ -3106,11 +3149,16 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
   }
 
   ForgetLocalServerIfDisabled();
+#endif
 
   // Normalise the address (add scheme, drop trailing slash). Running locally
   // means no manual address: the local server is reached at a fixed loopback
   // URL, and leaving a stale override set would quietly win over it.
+#if MAYARA_LOCAL_SERVER
   wxString raw = r_local->GetValue() ? wxString() : server->GetValue();
+#else
+  wxString raw = server->GetValue();
+#endif
   raw.Trim().Trim(false);
   std::string url(raw.mb_str());
   if (!url.empty() && url.rfind("http://", 0) != 0 &&
