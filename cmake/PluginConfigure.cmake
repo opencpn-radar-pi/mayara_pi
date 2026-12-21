@@ -52,6 +52,12 @@ elseif ($ENV{GITHUB_ACTIONS})
     # the PR's actual source branch.
     set(GIT_REPOSITORY_BRANCH "$ENV{GITHUB_HEAD_REF}")
     set(GIT_REPOSITORY_TAG "")
+    # But that branch only exists in the repository the PR comes from. For a
+    # PR from a fork, cloning it from GITHUB_REPOSITORY fails ("unknown
+    # revision"), so the flatpak build uses the checkout instead (see
+    # FLATPAK_SOURCE below). That is also the commit CI tests: the merge of
+    # the PR into its base, not the tip of the PR branch.
+    set(FLATPAK_LOCAL_SOURCE ON)
   else ()
     set(GIT_REPOSITORY_BRANCH "$ENV{GITHUB_REF_NAME}")
     set(GIT_REPOSITORY_TAG "")
@@ -485,10 +491,10 @@ if (OCPN_FLATPAK_CONFIG)
   # With no usable remote, build the tree we are standing in. That is also the
   # more honest thing for CI to do: every other job builds the checkout under
   # test, and cloning would build whatever is on the remote branch instead.
-  if (GIT_REPOSITORY STREQUAL "")
-    message(
-      STATUS "${CMLOC}No tracking remote; flatpak builds the local tree"
-    )
+  #
+  # A pull request build does the same: see FLATPAK_LOCAL_SOURCE above.
+  if (GIT_REPOSITORY STREQUAL "" OR FLATPAK_LOCAL_SOURCE)
+    message(STATUS "${CMLOC}flatpak builds the local tree")
     set(FLATPAK_SOURCE
         "       - type: dir\n         path: ${PROJECT_SOURCE_DIR}\n         skip: [build]"
     )
