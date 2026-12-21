@@ -340,22 +340,32 @@ jobs:
     # Both arches OpenCPN itself is published for on Flathub. An x86_64-only
     # extension is no use on a Pi or an Apple-silicon VM, which is most of the
     # Linux this plugin actually runs on.
+    #
+    # And two runtimes. OpenCPN matches a flatpak plugin on the runtime's major
+    # version (target-version 25.08 -> "25"), so a 25.08 build is refused by a
+    # 26.08 host and vice versa. 5.14 is on 25.08; 5.16 moves to 26.08
+    # (OpenCPN discussion #5494). Ship both until 5.14 is gone, as the
+    # shipdriver template does. Like shipdriver's, the 26.08 build compiles
+    # against the flathub-beta OpenCPN, which stays on 25.08 until 5.16 is
+    # published there.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: flatpak-x86_64, runs-on: ubuntu-24.04,      arch: x86_64 }
-          - { name: flatpak-arm64,  runs-on: ubuntu-24.04-arm,  arch: aarch64 }
+          - { name: flatpak-x86_64,       runs-on: ubuntu-24.04,     arch: x86_64,  sdk: '25.08' }
+          - { name: flatpak-arm64,        runs-on: ubuntu-24.04-arm, arch: aarch64, sdk: '25.08' }
+          - { name: flatpak-2608-x86_64,  runs-on: ubuntu-24.04,     arch: x86_64,  sdk: '26.08' }
+          - { name: flatpak-2608-arm64,   runs-on: ubuntu-24.04-arm, arch: aarch64, sdk: '26.08' }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runs-on }}
     env:
       OCPN_TARGET: flatpak
       BUILD_ARCH: ${{ matrix.arch }}
-      # Must match the runtime the OpenCPN flatpak is built on:
-      # flathub org.opencpn.OpenCPN (master and beta) is on
-      # org.freedesktop.Platform 25.08. Building the extension
-      # against an older SDK links it to a base OpenCPN is not on.
-      SDK_VER: '25.08'
+      # The freedesktop runtime the OpenCPN this build is for runs on (see
+      # the matrix). It also becomes the metadata's target-version, and so
+      # part of the package name, which keeps the 25.08 and 26.08 uploads
+      # apart on Cloudsmith.
+      SDK_VER: ${{ matrix.sdk }}
       FLATPAK_BRANCH: beta
       # No WX_VER here on purpose. Set it, and PluginSetup.cmake puts "-32" in
       # PKG_TARGET_WX_VER, which PluginConfigure.cmake folds into the packaging
