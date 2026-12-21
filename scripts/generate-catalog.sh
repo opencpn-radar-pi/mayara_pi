@@ -63,7 +63,9 @@ targets=(
   "debian-x86_64-22.04-jammy"
   "debian-x86_64-24.04-noble"
   "flatpak-aarch64-25.08-flatpak"
+  "flatpak-aarch64-26.08-flatpak"
   "flatpak-x86_64-25.08-flatpak"
+  "flatpak-x86_64-26.08-flatpak"
   "msvc-x86-wx32-10.0.20348-MSVC"
 )
 
