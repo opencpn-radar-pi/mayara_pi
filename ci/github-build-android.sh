@@ -72,9 +72,13 @@ sudo apt-get -y -q install gettext
 # A tag or the default branch is a release build, anything else debug -- what
 # the FE2 scripts meant to do (their test of "$(BUILD_TYPE)" ran a command).
 if [ -z "${BUILD_TYPE:-}" ]; then
+  # A detached HEAD has no current branch; that must not equal an unknown
+  # default branch.
+  branch="$(git branch --show-current)"
+  default_branch="$(git remote show origin 2>/dev/null |
+    sed -n 's/.*HEAD branch: //p')"
   if [ -n "$(git tag --points-at HEAD)" ] ||
-    [ "$(git branch --show-current)" = "$(git remote show origin 2>/dev/null |
-      sed -n 's/.*HEAD branch: //p')" ]; then
+    { [ -n "$branch" ] && [ "$branch" = "$default_branch" ]; }; then
     BUILD_TYPE=Release
   else
     BUILD_TYPE=Debug

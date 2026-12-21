@@ -317,13 +317,14 @@ void MayaraPpiWindow::SetRadarChoiceHandlers(
         [this]() { return m_show_all; },
         [this](bool on) {
           m_show_all = on;
-          if (m_all_set) m_all_set(on);
-          // Leaving the grid keeps the radar the menu is on.
+          // Leaving the grid keeps the radar the menu is on. Its id is saved
+          // before the mode, so single mode is never stored with an old id.
           if (!on) {
             m_chosen = FocusedPanel();
             if (m_radar_set && m_client && m_chosen)
               m_radar_set(m_client->RadarId(m_chosen->RadarIndex()));
           }
+          if (m_all_set) m_all_set(on);
           // The open menu keeps its picture soloed either way; the grid
           // comes back when it closes.
           if (!(m_controls && m_controls->IsShown())) ArrangePictures();
