@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **rendering:** draw zones and VRM/EBL without a graphics context (#153) ([PR #153](https://github.com/opencpn-radar-pi/mayara_pi/pull/153))
+- **rendering:** draw the OpenGL chart overlay through shaders (#155) ([PR #155](https://github.com/opencpn-radar-pi/mayara_pi/pull/155))
 
 ### Fixed
 
