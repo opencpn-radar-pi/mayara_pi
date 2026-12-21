@@ -698,6 +698,25 @@ bool mayara_pi::DeInit() {
 
 static const char* kConfigGroup = "/PlugIns/mayara";
 
+namespace {
+// The per-window entries in the current config group: (window number, key)
+// for each Win<n>_radar and Win<n>_allRadars.
+std::vector<std::pair<int, wxString>> PpiWindowEntries(wxFileConfig* cfg) {
+  std::vector<std::pair<int, wxString>> out;
+  wxString key;
+  long cookie = 0;
+  for (bool more = cfg->GetFirstEntry(key, cookie); more;
+       more = cfg->GetNextEntry(key, cookie)) {
+    if (!key.StartsWith("Win")) continue;
+    if (!key.EndsWith("_radar") && !key.EndsWith("_allRadars")) continue;
+    long k = -1;
+    if (key.Mid(3).BeforeFirst('_').ToLong(&k) && k >= 0)
+      out.emplace_back(static_cast<int>(k), key);
+  }
+  return out;
+}
+}  // namespace
+
 void mayara_pi::LoadConfig() {
   wxFileConfig* cfg = GetOCPNConfigObject();
   if (!cfg) return;
@@ -707,13 +726,16 @@ void mayara_pi::LoadConfig() {
   m_windows_count = windows < 1 ? 1 : windows;
   m_ppi_all_radars.clear();
   m_ppi_radar.clear();
-  for (int k = 0; k < 16; ++k) {
-    wxString id;
-    if (cfg->Read(wxString::Format("Win%d_radar", k), &id) && !id.IsEmpty())
-      m_ppi_radar[k] = id.ToStdString();
-    bool all = false;
-    if (cfg->Read(wxString::Format("Win%d_allRadars", k), &all) && all)
-      m_ppi_all_radars.insert(k);
+  // Every Win<n>_radar / Win<n>_allRadars entry, whatever n: there are as
+  // many windows as the radars need.
+  for (const auto& [k, key] : PpiWindowEntries(cfg)) {
+    if (key.EndsWith("_radar")) {
+      wxString id;
+      if (cfg->Read(key, &id) && !id.IsEmpty()) m_ppi_radar[k] = id.ToStdString();
+    } else {
+      bool all = false;
+      if (cfg->Read(key, &all) && all) m_ppi_all_radars.insert(k);
+    }
   }
   LoadPalettes(cfg);
   long hs = 0, hto = 5, lvl = 0;
@@ -1127,11 +1149,12 @@ void mayara_pi::SaveConfig() {
   if (!cfg) return;
   cfg->SetPath(kConfigGroup);
   cfg->Write("WindowsCount", m_windows_count);
-  for (int k = 0; k < 16; ++k)
-    if (m_ppi_all_radars.count(k) ||
-        cfg->HasEntry(wxString::Format("Win%d_allRadars", k)))
-      cfg->Write(wxString::Format("Win%d_allRadars", k),
-                 m_ppi_all_radars.count(k) > 0);
+  // Only the windows showing all radars are written; drop the rest.
+  for (const auto& [k, key] : PpiWindowEntries(cfg))
+    if (key.EndsWith("_allRadars") && !m_ppi_all_radars.count(k))
+      cfg->DeleteEntry(key);
+  for (int k : m_ppi_all_radars)
+    cfg->Write(wxString::Format("Win%d_allRadars", k), true);
   for (const auto& kv : m_ppi_radar)
     cfg->Write(wxString::Format("Win%d_radar", kv.first),
                wxString::FromUTF8(kv.second.c_str()));

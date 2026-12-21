@@ -54,11 +54,15 @@ ls "${ANDROID_HOME:-/nonexistent}/ndk" || true
 # fixed commit (master's head since 2023-09) rather than whatever master is, so
 # the same plugin revision always builds against the same libraries.
 ocpn_android_common=0bb3fe2ac79c25ed1a2d7943732203c2a4010035
-if [ ! -d OCPNAndroidCommon-master ]; then
+# A copy left by another build (the CircleCI scripts fetch master) is replaced
+# unless it carries this commit's marker.
+if [ "$(cat OCPNAndroidCommon-master/.mayara-pin 2>/dev/null)" != "$ocpn_android_common" ]; then
+  rm -rf OCPNAndroidCommon-master
   wget -q "https://github.com/bdbcat/OCPNAndroidCommon/archive/$ocpn_android_common.zip" \
     -O OCPNAndroidCommon.zip
   unzip -qq -o OCPNAndroidCommon.zip
   mv "OCPNAndroidCommon-$ocpn_android_common" OCPNAndroidCommon-master
+  echo "$ocpn_android_common" >OCPNAndroidCommon-master/.mayara-pin
   rm -f OCPNAndroidCommon.zip
 fi
 
