@@ -10,3 +10,8 @@ compile_commands.json
 build-*/
 # ...except build-deps/, which is checked in.
 !build-deps/
+
+# OpenCPN's Android build support (prebuilt wxQt/Qt), fetched by
+# ci/github-build-android.sh
+OCPNAndroidCommon-master
+OCPNAndroidCommon-master.zip

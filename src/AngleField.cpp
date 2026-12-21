@@ -2,6 +2,8 @@
  * mayara_pi - an angle, shown and edited in degrees. See AngleField.h.
  *****************************************************************************/
 #include "AngleField.h"
+#include "PopupCompat.h"
+#include "WxCompat.h"
 
 #include <algorithm>
 #include <cmath>
@@ -34,11 +36,11 @@ int ClampInt(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 // The tall slider a tap on an AngleField opens. Owner-drawn and transient,
 // like ThemedChoicePopup, and for the same reasons dismissed by watching the
 // real mouse state rather than by the base class's capture and focus paths.
-class AnglePopup : public wxPopupTransientWindow {
+class AnglePopup : public TransientPopup {
  public:
   AnglePopup(AngleField* field, const MayaraTheme& theme, const wxString& title,
              double deg)
-      : wxPopupTransientWindow(field, wxBORDER_NONE),
+      : TransientPopup(field, wxBORDER_NONE),
         m_field(field),
         m_theme(theme),
         m_title(title),
@@ -76,7 +78,7 @@ class AnglePopup : public wxPopupTransientWindow {
   // kept on the screen. As tall as the screen comfortably allows: the taller
   // the track, the finer a finger can place the thumb.
   void ShowBeside(wxWindow* anchor) {
-    const wxRect area = wxDisplay(anchor).GetClientArea();
+    const wxRect area = wxDisplay(DisplayIndexOf(anchor)).GetClientArea();
     const int margin = FromDIP(8);
     const int w = FromDIP(170);
     const int h = std::max(FromDIP(260),
@@ -91,7 +93,7 @@ class AnglePopup : public wxPopupTransientWindow {
     int y = a.GetTop() + a.height / 2 - h / 2;
     x = ClampInt(x, area.GetLeft(), std::max(area.GetLeft(), area.GetRight() - w));
     y = ClampInt(y, area.GetTop(), std::max(area.GetTop(), area.GetBottom() - h));
-    Move(x, y);
+    MoveOnScreen(wxPoint(x, y));
     Layout();
     Popup();
     m_watch.Start(30);
@@ -320,8 +322,9 @@ class AnglePopup : public wxPopupTransientWindow {
       }
       return;
     }
-    const wxPoint at = wxGetMousePosition();
-    if (ms.LeftIsDown() && !GetScreenRect().Contains(at)) {
+    wxPoint at = wxGetMousePosition();
+    if ((ms.LeftIsDown() && !GetScreenRect().Contains(at)) ||
+        TakeOutsidePress(&at)) {
       // Only a press on the field itself must not reopen the slider on its
       // release; a press anywhere else just closes it.
       m_reopen_suppressed =
@@ -365,7 +368,7 @@ class AnglePopup : public wxPopupTransientWindow {
     // caret, so it is plain that Enter will take them.
     {
       wxFont big = base;
-      big.SetPointSize(std::max(14, base.GetPointSize() * 2));
+      SetPointSizeOf(big, std::max(14, PointSizeOf(base) * 2));
       big.MakeBold();
       dc.SetFont(big);
       const wxString s = m_typed.empty()
@@ -379,7 +382,7 @@ class AnglePopup : public wxPopupTransientWindow {
     }
 
     wxFont mid = base;
-    mid.SetPointSize(std::max(11, base.GetPointSize() * 3 / 2));
+    SetPointSizeOf(mid, std::max(11, PointSizeOf(base) * 3 / 2));
     mid.MakeBold();
     dc.SetFont(mid);
     DrawButton(dc, PlusRect(), "+", m_press == kPlus);
@@ -452,7 +455,7 @@ AngleField::AngleField(wxWindow* parent, const MayaraTheme& theme,
   SetBackgroundStyle(wxBG_STYLE_PAINT);
   if (theme.menu_font_pt > 0) {
     wxFont f = GetFont();
-    f.SetPointSize(theme.menu_font_pt);
+    SetPointSizeOf(f, theme.menu_font_pt);
     SetFont(f);
   }
   m_deg = m_scale.Snap(0.0);

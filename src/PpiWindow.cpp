@@ -3,8 +3,10 @@
  * control panel), hosted either by a floating frame or a docked AUI pane.
  *****************************************************************************/
 #include "PpiWindow.h"
+#include "WxCompat.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cmath>
 #include <string>
@@ -57,6 +59,126 @@ std::vector<int> MayaraPpiWindow::RadarIndices() const {
   return out;
 }
 
+namespace {
+
+// A strip on the docked pane's chart-facing edge that resizes the dock. The
+// sash wxAUI draws between dock and chart is a few pixels wide: on a tablet
+// no finger finds it. Dragging the strip sets the width. (OpenCPN for Android
+// gives every touch in its window to the chart, so the plugin does not dock
+// there at all.)
+// wxAUI only sizes a dock from its panes when the dock is new, so the width
+// goes in the way wxAUI itself restores one: through the dock_size entry of
+// a perspective.
+class DockGrip : public wxWindow {
+ public:
+  DockGrip(wxWindow* pane_window)
+      : wxWindow(pane_window, wxID_ANY, wxDefaultPosition,
+                 wxSize(DipOf(pane_window, 12), -1)),
+        m_pane_window(pane_window) {
+    SetMinSize(wxSize(FromDIP(12), -1));
+    SetCursor(wxCursor(wxCURSOR_SIZEWE));
+    SetBackgroundStyle(wxBG_STYLE_PAINT);
+    Bind(wxEVT_PAINT, &DockGrip::OnPaint, this);
+    Bind(wxEVT_LEFT_DOWN, &DockGrip::OnDown, this);
+    Bind(wxEVT_MOTION, &DockGrip::OnMotion, this);
+    Bind(wxEVT_LEFT_UP, &DockGrip::OnUp, this);
+    Bind(wxEVT_MOUSE_CAPTURE_LOST,
+         [this](wxMouseCaptureLostEvent&) { m_dragging = false; });
+  }
+
+  void SetManager(wxAuiManager* aui) { m_aui = aui; }
+  void SetColours(const wxColour& bg, const wxColour& ink) {
+    m_bg = bg;
+    m_ink = ink;
+    Refresh();
+  }
+
+ private:
+  void OnPaint(wxPaintEvent&) {
+    wxPaintDC dc(this);
+    const wxSize sz = GetClientSize();
+    dc.SetBrush(wxBrush(m_bg));
+    dc.SetPen(*wxTRANSPARENT_PEN);
+    dc.DrawRectangle(0, 0, sz.x, sz.y);
+    // Three dots, the usual sign of something to drag.
+    dc.SetBrush(wxBrush(m_ink));
+    const int d = std::max(2, FromDIP(3)), gap = FromDIP(6);
+    for (int i = -1; i <= 1; ++i)
+      dc.DrawRectangle((sz.x - d) / 2, sz.y / 2 + i * gap - d / 2, d, d);
+  }
+
+  void OnDown(wxMouseEvent& e) {
+    if (!m_aui) return;
+    m_dragging = true;
+    m_start_x = ClientToScreen(e.GetPosition()).x;
+    m_start_w = m_pane_window->GetSize().x;
+    m_applied_w = m_start_w;
+    if (!HasCapture()) CaptureMouse();
+  }
+
+  void OnMotion(wxMouseEvent& e) {
+    if (!m_dragging || !e.LeftIsDown()) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (now - m_last_move < std::chrono::milliseconds(60))
+      return;  // a relayout per pixel is too many
+    m_last_move = now;
+    Apply(ClientToScreen(e.GetPosition()).x);
+  }
+
+  void OnUp(wxMouseEvent& e) {
+    if (!m_dragging) return;
+    m_dragging = false;
+    if (HasCapture()) ReleaseMouse();
+    const int x = ClientToScreen(e.GetPosition()).x;
+    Apply(x);
+  }
+
+  void Apply(int screen_x) {
+    const int dx = screen_x - m_start_x;
+    wxAuiPaneInfo& pane = m_aui->GetPane(m_pane_window);
+    if (!pane.IsOk()) return;
+    SetWidth(pane.dock_direction == wxAUI_DOCK_LEFT ? m_start_w + dx
+                                                    : m_start_w - dx);
+  }
+
+  void SetWidth(int w) {
+    if (!m_aui) return;
+    wxAuiPaneInfo& pane = m_aui->GetPane(m_pane_window);
+    if (!pane.IsOk() || !pane.IsDocked()) return;
+    const wxWindow* frame = m_aui->GetManagedWindow();
+    const int lo = std::max(FromDIP(120), pane.min_size.x);
+    const int hi = frame->GetClientSize().x - FromDIP(160);  // leave a chart
+    w = std::max(lo, std::min(w, hi));
+    if (std::abs(w - m_applied_w) < 2) return;
+
+    const wxString key =
+        wxString::Format("dock_size(%d,%d,%d)=", pane.dock_direction,
+                         pane.dock_layer, pane.dock_row);
+    wxString persp = m_aui->SavePerspective();
+    const int at = persp.Find(key);
+    if (at == wxNOT_FOUND) return;
+    const size_t from = static_cast<size_t>(at) + key.length();
+    const size_t to = persp.find('|', from);
+    if (to == wxString::npos) return;
+    long dock = 0;
+    if (!persp.Mid(from, to - from).ToLong(&dock)) return;
+    // The dock's width includes the pane's borders: move it by the change.
+    dock += w - m_pane_window->GetSize().x;
+    persp.replace(from, to - from, wxString::Format("%ld", dock));
+    m_aui->LoadPerspective(persp, true);
+    m_applied_w = w;
+  }
+
+  wxWindow* m_pane_window;
+  wxAuiManager* m_aui = nullptr;
+  wxColour m_bg = wxColour(90, 90, 96), m_ink = wxColour(230, 230, 235);
+  bool m_dragging = false;
+  int m_start_x = 0, m_start_w = 0, m_applied_w = 0;
+  std::chrono::steady_clock::time_point m_last_move{};
+};
+
+}  // namespace
+
 MayaraPpiWindow::MayaraPpiWindow(wxWindow* parent, MayaraClient* client,
                                  std::vector<int> radar_indices)
     : wxPanel(parent, wxID_ANY), m_idle_timer(this, kIdleTimerId) {
@@ -70,7 +192,8 @@ MayaraPpiWindow::MayaraPpiWindow(wxWindow* parent, MayaraClient* client,
   m_grid = new wxPanel(this, wxID_ANY);
   for (int ri : radar_indices)
     m_radars.push_back(new RadarDisplayPanel(m_grid, client, ri));
-  BuildGrid();
+  m_chosen = m_radars.front();
+  ArrangePictures();
 
   // One control panel, bound to the focused radar (the first by default). It
   // floats over the pictures (not in the sizer) so it can pop up next to
@@ -101,8 +224,11 @@ MayaraPpiWindow::MayaraPpiWindow(wxWindow* parent, MayaraClient* client,
   clip_siblings(m_controls);
 #endif
 
+  m_grip = new DockGrip(this);
+  m_grip->Hide();  // only a docked pane has one
   auto* sizer = new wxBoxSizer(wxHORIZONTAL);
   sizer->Add(m_grid, 1, wxEXPAND);
+  sizer->Add(m_grip, 0, wxEXPAND);
   SetSizer(sizer);
 
   ControlsPanel* controls = m_controls;
@@ -128,7 +254,7 @@ MayaraPpiWindow::MayaraPpiWindow(wxWindow* parent, MayaraClient* client,
         HideControls();
         return;
       }
-      if (m_solo) BuildGrid();  // the popup doesn't solo the picture
+      if (m_solo && m_show_all) BuildGrid();  // the popup doesn't solo it
       controls->SetRadarIndex(p->RadarIndex());
       controls->SetSingleControl(id);
       PositionControlsTopRight();
@@ -145,7 +271,71 @@ MayaraPpiWindow::MayaraPpiWindow(wxWindow* parent, MayaraClient* client,
     HideControls();
     Layout();
   });
+  // The selector at the top of the controls switches the picture as well.
+  controls->SetRadarChosenCallback([this, controls](int ri) {
+    RadarDisplayPanel* p = PanelFor(ri);
+    if (!p) return;
+    if (!m_show_all) {
+      m_chosen = p;
+      const std::string id = m_client ? m_client->RadarId(ri) : std::string();
+      if (m_radar_set && !id.empty()) m_radar_set(id);
+    }
+    if (m_radars.size() > 1) SoloPicture(p);
+    if (controls->IsShown() && controls->SingleControl().empty())
+      PositionControls(p, /*allow_grow=*/false);
+  });
   WireZoneEditing();
+}
+
+RadarDisplayPanel* MayaraPpiWindow::PanelFor(int radar_index) {
+  for (RadarDisplayPanel* p : m_radars)
+    if (p->RadarIndex() == radar_index) return p;
+  return nullptr;
+}
+
+void MayaraPpiWindow::ArrangePictures() {
+  if (m_radars.size() > 1 && !m_show_all && m_chosen)
+    SoloPicture(m_chosen);
+  else
+    BuildGrid();
+}
+
+void MayaraPpiWindow::SetRadarChoiceHandlers(
+    std::function<bool()> get_all, std::function<void(bool)> set_all,
+    std::function<std::string()> get_radar,
+    std::function<void(const std::string&)> set_radar) {
+  m_all_set = std::move(set_all);
+  m_radar_set = std::move(set_radar);
+  if (m_radars.size() < 2) return;
+  m_show_all = get_all && get_all();
+  const std::string want = get_radar ? get_radar() : std::string();
+  for (RadarDisplayPanel* p : m_radars)
+    if (m_client && !want.empty() && m_client->RadarId(p->RadarIndex()) == want)
+      m_chosen = p;
+  if (m_controls) {
+    m_controls->SetRadarIndex(m_chosen->RadarIndex());
+    m_controls->SetAllRadarsControl(
+        [this]() { return m_show_all; },
+        [this](bool on) {
+          m_show_all = on;
+          // Leaving the grid keeps the radar the menu is on. Its id is saved
+          // before the mode, so single mode is never stored with an old id.
+          if (!on) {
+            m_chosen = FocusedPanel();
+            // While the client reconnects the roster is empty: keep the
+            // saved choice rather than store an empty id.
+            const std::string id =
+                m_client && m_chosen ? m_client->RadarId(m_chosen->RadarIndex())
+                                     : std::string();
+            if (m_radar_set && !id.empty()) m_radar_set(id);
+          }
+          if (m_all_set) m_all_set(on);
+          // The open menu keeps its picture soloed either way; the grid
+          // comes back when it closes.
+          if (!(m_controls && m_controls->IsShown())) ArrangePictures();
+        });
+  }
+  if (!(m_controls && m_controls->IsShown())) ArrangePictures();
 }
 
 wxWindow* MayaraPpiWindow::HostWindow() {
@@ -171,10 +361,13 @@ void MayaraPpiWindow::SetFloatingHost(wxFrame* frame) {
   m_frame = frame;
   m_docked = false;
   // Full screen is a floating window's own: a docked pane is part of
-  // OpenCPN's frame and follows OpenCPN's full screen instead.
+  // OpenCPN's frame and follows OpenCPN's full screen instead. Not offered
+  // on Android, where the floating window already fills OpenCPN's screen.
+#ifndef __ANDROID__
   if (m_controls)
     m_controls->SetFullScreenControl([this]() { return IsUserFullScreen(); },
                                      [this](bool on) { SetUserFullScreen(on); });
+#endif
   // Esc leaves it: with the window's border gone there is nothing else to
   // reach for while the menu is auto-hidden.
   frame->Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& e) {
@@ -246,8 +439,36 @@ void MayaraPpiWindow::LeaveFullScreen() {
   m_frame->SetSize(m_fs_saved);
 }
 
+void MayaraPpiWindow::SetDockedHost(wxAuiManager* aui) {
+  m_aui = aui;
+  m_docked = true;
+  static_cast<DockGrip*>(m_grip)->SetManager(aui);
+}
+
+void MayaraPpiWindow::UpdateGrip() {
+  int dir = 0;
+  if (m_aui) {
+    const wxAuiPaneInfo& pane = m_aui->GetPane(this);
+    if (pane.IsOk() && pane.IsDocked() &&
+        (pane.dock_direction == wxAUI_DOCK_LEFT ||
+         pane.dock_direction == wxAUI_DOCK_RIGHT))
+      dir = pane.dock_direction;
+  }
+  if (dir == m_grip_dir) return;
+  m_grip_dir = dir;
+  wxSizer* sizer = GetSizer();
+  sizer->Detach(m_grip);
+  if (dir == wxAUI_DOCK_RIGHT)
+    sizer->Insert(0, m_grip, 0, wxEXPAND);  // the chart is to the left
+  else
+    sizer->Add(m_grip, 0, wxEXPAND);
+  m_grip->Show(dir != 0);
+  Layout();
+}
+
 void MayaraPpiWindow::ApplyTheme(const MayaraTheme& theme) {
   SetBackgroundColour(theme.panel_bg);
+  static_cast<DockGrip*>(m_grip)->SetColours(theme.lozenge_border, theme.text);
   for (RadarDisplayPanel* p : m_radars) p->ApplyTheme(theme);
   if (m_controls) m_controls->ApplyTheme(theme);
   Refresh();
@@ -372,7 +593,7 @@ void MayaraPpiWindow::PositionControls(RadarDisplayPanel* focused,
 void MayaraPpiWindow::HideControls() {
   if (m_controls) m_controls->Hide();
   for (RadarDisplayPanel* p : m_radars) p->SetObscuredRight(0);
-  if (m_solo) BuildGrid();
+  if (m_solo) ArrangePictures();
   if (m_grew) {  // undo any widening the menu caused
     SetWindowRect(m_pre_grow);
     m_grew = false;
@@ -440,6 +661,8 @@ void MayaraPpiWindow::PositionControlsTopRight() {
 
 void MayaraPpiWindow::OnSize(wxSizeEvent& event) {
   event.Skip();
+  // Docking, undocking or moving to another side all resize the pane.
+  if (m_docked) CallAfter([this]() { UpdateGrip(); });
   // Re-flow the (non-soloed) grid when the window's aspect flips.
   if (!m_solo && m_radars.size() > 1 && DesiredCols() != m_grid_cols)
     BuildGrid();

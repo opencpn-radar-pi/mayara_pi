@@ -36,6 +36,7 @@
 #include <nlohmann/json.hpp>
 
 #include "LocalServerHttp.h"
+#include "WxCompat.h"
 #include "ocpn_plugin.h"
 
 using json = nlohmann::json;
@@ -54,7 +55,7 @@ const int kCheckIntervalSecs = 7 * 24 * 3600;  // "once a week"
 const int kRetryIntervalSecs = 3600;  // after a failed check (offline at boot)
 const int kWatchdogMs = 30000;        // a check silent this long is dead
 const int kTimerId = 4711;
-const int kWrap = 380;  // px; keeps the explanatory text a readable column
+const int kWrap = 380;  // DIPs; keeps the explanatory text a readable column
 
 #ifdef _WIN32
 const char* kBinaryName = "mayara-server.exe";
@@ -85,7 +86,11 @@ wxString ShellQuote(const wxString& path) {
 // no binary we could run. On Windows we ask the OS rather than looking at our
 // own bitness: OpenCPN itself may be a 32-bit build on a 64-bit machine.
 std::string AssetSuffix() {
-#if defined(__APPLE__)
+#if defined(__OCPN__ANDROID__)
+  // Android is Linux underneath, but an app may not start a downloaded
+  // executable, and there is no mayara-server build for it: no local server.
+  return "";
+#elif defined(__APPLE__)
   return "universal-apple-darwin.tar.gz";
 #elif defined(_WIN32)
   return wxIsPlatform64Bit() ? "x86_64-pc-windows.zip" : std::string();
@@ -141,7 +146,10 @@ bool ExtractBinary(const wxString& archive, const wxString& dest,
   if (archive.Lower().EndsWith(".zip")) {
     wxZipInputStream zip(file);
     found = copy_matching(zip);
-#if wxUSE_TARSTREAM
+    // OpenCPN on Android does not export wxTarInputStream from its wx, and
+    // an unresolved symbol stops the plugin loading at all. There is no
+    // server download there anyway (PlatformSupported()).
+#if wxUSE_TARSTREAM && !defined(__OCPN__ANDROID__)
   } else {
     wxZlibInputStream gz(file, wxZLIB_GZIP);
     wxTarInputStream tar(gz);
@@ -494,7 +502,14 @@ long MayaraServer::Launch(const wxString& args, const wxString& log,
   // which Running() (it exits when the server does) and Stop()
   // (wxKILL_CHILDREN) both cope with.
   long pid;
-#ifdef _WIN32
+#if defined(__OCPN__ANDROID__)
+  // Never reached (PlatformSupported() is false); this wx has no
+  // const char** wxExecute to compile the POSIX branch against.
+  (void)args;
+  (void)log;
+  (void)env;
+  pid = 0;
+#elif defined(_WIN32)
   // cmd.exe takes the whole line in an outer pair of quotes of its own and
   // strips it, so the inner quoting around the paths survives.
   const wxString launch = "cmd.exe /c \"\"" + BinaryPath() + "\"" + args +
@@ -635,7 +650,7 @@ MayaraServerPanel::MayaraServerPanel(wxWindow* parent, MayaraServer* server,
         "and it keeps running when this computer is off.\n\n"
         "Otherwise mayara-server can be downloaded and run here, next to "
         "OpenCPN."));
-  advice->Wrap(kWrap);
+  WrapLabel(advice, kWrap);
   box->Add(advice, 0, wxALL, 8);
 
   m_status = new wxStaticText(sbox, wxID_ANY, wxEmptyString);
@@ -710,7 +725,7 @@ void MayaraServerPanel::Sync() {
   }
 
   m_status->SetLabel(status);
-  m_status->Wrap(kWrap);
+  WrapLabel(m_status, kWrap);
   m_download->SetLabel(label);
   m_download->Show(can_download);
   m_run->Show(have);

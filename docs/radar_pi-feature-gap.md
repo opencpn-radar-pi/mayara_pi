@@ -121,6 +121,12 @@ fixed server-side once the two endpoints were compared.
   as an annulus from the next-shorter radar's range out to its own, so the
   shorter radar owns the inner circle outright rather than blending with the
   longer one there.
+- **Which radar a PPI window shows** — one at a time by default: the radar
+  chosen in the selector at the top of its controls, remembered per window by
+  radar id. The View section's "All radars" puts every radar the window hosts
+  side by side instead, also remembered per window. A server with several radars (a dual-range Furuno
+  counts as two) used to fill the window with a grid of all of them, with no
+  way to choose.
 - **Range Auto** — done, per radar rather than per canvas or a single global
   toggle: a plain "Auto" button next to Range in the controls, shown only
   while that radar is actually on some canvas's overlay, drives it to the
@@ -346,6 +352,27 @@ chart overlays. What still uses a graphics context (the lozenges' smoothing and
 the wxDC chart overlay) is fenced with `wxUSE_GRAPHICS_CONTEXT`; without one
 the wxDC overlay draws nothing, which costs nothing on Android, where OpenCPN
 always draws the chart with OpenGL.
+
+That OpenGL is ES 2 on Android: no `glBegin`, no matrix stack, no fixed
+colours. The OpenGL chart overlay therefore works out every vertex on the CPU
+(`OverlayGeometry.h`, unit tested) and draws them through two small shaders of
+its own with a canvas-pixel projection (`GlOverlay.h`), as OpenCPN's piDC does
+for plugins. Desktop OpenGL 2.0+ runs the same shaders, so the Android path is
+the one tested everywhere; only a desktop limited to OpenGL 1.x falls back to
+fixed-function vertex arrays, drawing the same vertices.
+
+Plugins for OpenCPN on Android compile against OpenCPN's own wxQt, which is
+still wxWidgets 3.1.0 (OCPNAndroidCommon; OpenCPN's core links the same 3.1
+libraries). `WxCompat.h` covers what that lacks -- `FromDIP` (scaled by the
+display's density), `wxDisplay(window)`, and the SVG toolbar icon, drawn with
+the rasterizer instead -- and is inert on every other platform. The local
+mayara-server is not offered there: Android has no server build, and apps may
+not start downloaded executables. The plugin needs OpenCPN 5.14 or later,
+the first release with plugin API 1.21 (5.12 stops at 1.20); without it the
+plugin does not load at all. Tested in OpenCPN 5.14.2 from Google Play on an
+Android 14 emulator: wxQt there fills very large circles even with a
+transparent brush (range rings are drawn as polylines), and its fonts are
+sized in pixels, so font sizes go through `PointSizeOf`/`SetPointSizeOf`. Its `wxPopupWindow` is an empty stub, so the dropdowns and the angle slider use `TransientPopup`, a plain child window there; and window colours never reach the Qt widgets, so `SyncQtPalette` copies them. Checked against the lab's Raymarine Quantum Q24D on mayara-server 3.19.0, with Rijkswaterstaat's Waddenzee inland ENC: the overlay lines up with the Harlingen breakwater. OpenCPN for Android hardly repaints a chart that isn't moving, so the plugin now asks for a chart repaint whenever new spokes have come in. OpenCPN for Android gives every touch inside its window to the chart, so a docked pane can't be used there; the Android build always uses the floating window and hides the Docked switch, and the Full screen switch too: the floating window already fills OpenCPN's screen there.
 
 ## Radars that skip angles
 

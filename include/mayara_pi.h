@@ -24,6 +24,8 @@
 #include "RadarPalette.h"
 #include "RadarDisplayPanel.h"  // PpiPrefs, ZoneEdit
 
+class GlOverlay;
+
 // Forward declarations keep implementation types out of this header.
 class wxGraphicsContext;
 class ControlsPanel;
@@ -173,6 +175,9 @@ class mayara_pi : public opencpn_plugin_121 {
   wxMenuItem* m_mi_delete_all_item = nullptr;
   std::vector<MayaraPpiWindow*> m_windows;
   std::unique_ptr<wxTimer> m_heartbeat;  // 1 Hz: restore + geometry snapshot
+  // Repaints the charts an overlay is on when new spokes have come in.
+  std::unique_ptr<wxTimer> m_overlay_timer;
+  uint64_t m_overlay_gen = 0;  // sum of the radars' generations last time
   bool m_windows_visible = false;  // user's show/hide intent for the windows
   int m_windows_radar_count = -1;  // radar count the windows were built for
   std::unique_ptr<MayaraClient> m_client;
@@ -300,6 +305,11 @@ class mayara_pi : public opencpn_plugin_121 {
   // Presentation: how many PPI windows to spread the discovered radars across.
   // 8 radars with m_windows_count = 2 => 4 radars per window. Persisted.
   int m_windows_count = 1;
+  // A window with several radars shows one, chosen per window (by radar id,
+  // keyed by window number), unless that window asks for all of them: the
+  // window numbers that do. Both persisted.
+  std::set<int> m_ppi_all_radars;
+  std::map<int, std::string> m_ppi_radar;
   // Per-radar orientation (0 head-up, 1 north-up, 2 course-up), keyed by radar
   // id. Persisted.
   std::map<std::string, int> m_orient;
@@ -362,6 +372,9 @@ class mayara_pi : public opencpn_plugin_121 {
   // GL chart-overlay: each radar's cached disc uploaded as a texture and drawn
   // as a rotated/scaled quad, re-uploaded only when its disc changes. Radars
   // are drawn longest-range first so the shortest range composites on top.
+  // m_gl does the drawing, through shaders where there are any (always, on
+  // Android's OpenGL ES 2).
+  std::unique_ptr<GlOverlay> m_gl;
   struct OverlayTex {
     unsigned int tex = 0;
     uint64_t gen = ~0ull;

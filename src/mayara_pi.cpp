@@ -2,6 +2,7 @@
  * mayara_pi - OpenCPN plugin for mayara-server.
  *****************************************************************************/
 #include "mayara_pi.h"
+#include "WxCompat.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,7 +15,9 @@
 #ifdef __WXMSW__
 #include <windows.h>
 #endif
+#if wxCHECK_VERSION(3, 1, 6)
 #include <wx/bmpbndl.h>
+#endif
 #include <wx/clrpicker.h>
 #include <wx/dcmemory.h>
 #include <wx/display.h>
@@ -23,7 +26,10 @@
 #include <wx/frame.h>
 #include <wx/graphics.h>
 
+#include "GlOverlay.h"
 #include "GuardZone.h"
+#include "OverlayGeometry.h"
+#include "Raster.h"
 #include <wx/hyperlink.h>
 #include <wx/process.h>
 #include <wx/radiobox.h>
@@ -35,7 +41,9 @@
 #include <wx/toplevel.h>
 #include <wx/utils.h>
 
-#ifdef __WXOSX__
+#if defined(USE_ANDROID_GLES2)
+#include <GLES2/gl2.h>
+#elif defined(__WXOSX__)
 #include <OpenGL/gl.h>
 #else
 #include <GL/gl.h>
@@ -340,11 +348,47 @@ static const char kRadarSvg[] =
     "<circle cx='16' cy='8' r='1.1' fill='#e8e8e8' stroke='none'/>"
     "</svg>";
 
+#if wxCHECK_VERSION(3, 1, 6)
 static wxBitmap RadarIcon(int px) {
   wxBitmapBundle bb = wxBitmapBundle::FromSVG(kRadarSvg, wxSize(px, px));
   if (bb.IsOk()) return bb.GetBitmap(wxSize(px, px));
   return wxBitmap(px, px, 32);  // transparent fallback
 }
+#else
+// No wxBitmapBundle to rasterise the SVG before wx 3.1.6 (OpenCPN Android's
+// wxQt is 3.1.0), so the same glyph is drawn with the PPI's rasterizer, in
+// the SVG's 24-unit coordinates scaled to `px`.
+static wxBitmap RadarIcon(int px) {
+  const double k = px / 24.0;
+  auto ink = [](uint8_t a) {
+    Rgba c;
+    c.r = c.g = c.b = 0xe8;
+    c.a = a;
+    return c;
+  };
+  const double w = 1.6 * k;
+  const double c = 12 * k;
+  // The sweep: from straight up, clockwise to the point (20.4, 7.2).
+  const double a0 = -M_PI / 2, a1 = std::atan2(7.2 - 12, 20.4 - 12);
+  raster::Ops ops;
+  ops.push_back(raster::Sector(c, c, 0, 9.5 * k, a0, a1, false, ink(64)));
+  for (double r : {9.5, 6.0, 2.3})
+    ops.push_back(raster::Ring(c, c, r * k, w, ink(255)));
+  ops.push_back(raster::Line(c, c, c, 2.5 * k, w, ink(255)));
+  ops.push_back(raster::Disc(16 * k, 8 * k, 1.1 * k, ink(255)));
+  std::vector<uint8_t> rgba(static_cast<size_t>(px) * px * 4, 0);
+  raster::Draw(raster::Surface(rgba.data(), px, px, 4), ops);
+  wxImage img(px, px);
+  img.InitAlpha();
+  for (int i = 0; i < px * px; ++i) {
+    img.GetData()[3 * i] = rgba[4 * i];
+    img.GetData()[3 * i + 1] = rgba[4 * i + 1];
+    img.GetData()[3 * i + 2] = rgba[4 * i + 2];
+    img.GetAlpha()[i] = rgba[4 * i + 3];
+  }
+  return wxBitmap(img);
+}
+#endif
 
 mayara_pi::mayara_pi(void* ppimgr) : opencpn_plugin_121(ppimgr) {
   m_panel_bitmap = RadarIcon(48);
@@ -366,37 +410,48 @@ int mayara_pi::Init() {
       _("Mayara Radar"), _("Show or hide the Mayara radar PPI window"),
       nullptr, -1, 0, this);
 
+  // wxQt gives every menu item a QAction owned by its parent menu, and with no
+  // parent it dereferences null: on Android OpenCPN crashed on enabling the
+  // plugin. The items are never appended to this menu; it only has to exist.
+  // It is never freed either: OpenCPN keeps the items for the life of the
+  // process, and deleting the menu would delete their actions under them.
+#ifdef __WXQT__
+  static wxMenu* const item_parent = new wxMenu;
+#else
+  wxMenu* const item_parent = nullptr;
+#endif
+
   // Canvas right-click context menu. The overlay entry pops a menu of its own
   // rather than carrying a submenu: OpenCPN only began passing submenu clicks
   // back to plugins in September 2025, and before that they were silently
   // dropped -- an entry that does nothing is worse than one more click.
   {
-    m_mi_overlay_item = new wxMenuItem(nullptr, wxID_ANY,
+    m_mi_overlay_item = new wxMenuItem(item_parent, wxID_ANY,
                                        _("Mayara radar overlay"),
                                        wxEmptyString, wxITEM_NORMAL);
     m_mi_overlay = AddCanvasContextMenuItem(m_mi_overlay_item, this);
 
-    m_mi_menu_item = new wxMenuItem(nullptr, wxID_ANY, _("Mayara radar menu"),
+    m_mi_menu_item = new wxMenuItem(item_parent, wxID_ANY, _("Mayara radar menu"),
                                     wxEmptyString, wxITEM_NORMAL);
     m_mi_menu = AddCanvasContextMenuItem(m_mi_menu_item, this);
 
     // Label says what the click will do, so it is never a guess.
-    m_mi_ppi_item = new wxMenuItem(nullptr, wxID_ANY, _("Show Mayara PPI"),
+    m_mi_ppi_item = new wxMenuItem(item_parent, wxID_ANY, _("Show Mayara PPI"),
                                    wxEmptyString, wxITEM_NORMAL);
     m_mi_ppi = AddCanvasContextMenuItem(m_mi_ppi_item, this);
 
     // ARPA from the chart, at the right-clicked spot, as radar_pi offers.
     // Shown only while they can do something (see RefreshContextMenu).
-    m_mi_acquire_item = new wxMenuItem(nullptr, wxID_ANY,
+    m_mi_acquire_item = new wxMenuItem(item_parent, wxID_ANY,
                                        _("Acquire Mayara radar target"),
                                        wxEmptyString, wxITEM_NORMAL);
     m_mi_acquire = AddCanvasContextMenuItem(m_mi_acquire_item, this);
-    m_mi_delete_item = new wxMenuItem(nullptr, wxID_ANY,
+    m_mi_delete_item = new wxMenuItem(item_parent, wxID_ANY,
                                       _("Delete Mayara radar target"),
                                       wxEmptyString, wxITEM_NORMAL);
     m_mi_delete = AddCanvasContextMenuItem(m_mi_delete_item, this);
     m_mi_delete_all_item = new wxMenuItem(
-        nullptr, wxID_ANY, _("Delete all Mayara radar targets"),
+        item_parent, wxID_ANY, _("Delete all Mayara radar targets"),
         wxEmptyString, wxITEM_NORMAL);
     m_mi_delete_all = AddCanvasContextMenuItem(m_mi_delete_all_item, this);
 
@@ -549,6 +604,30 @@ int mayara_pi::Init() {
   });
   m_heartbeat->Start(1000);
 
+  // The overlay is drawn when OpenCPN repaints the chart, and nothing made it
+  // repaint for new radar data: on a desktop a position fix comes every
+  // second and the picture kept up more or less, but OpenCPN on Android
+  // hardly repaints a chart that isn't moving, and the overlay sat still. So
+  // ask for a repaint, at the PPI's rate, whenever a spoke has come in.
+  m_overlay_timer = std::make_unique<CallbackTimer>([this]() {
+    const int ms = 1000 / std::max(1, std::min(15, m_prefs.refresh_hz));
+    if (m_overlay_timer->GetInterval() != ms) m_overlay_timer->Start(ms);
+    if (!m_client) return;
+    uint64_t gen = 0;
+    const int radars = m_client->RadarCount();
+    for (int i = 0; i < radars; ++i)
+      if (RadarState* st = m_client->StateAt(i)) gen += st->Generation();
+    if (gen == m_overlay_gen) return;
+    m_overlay_gen = gen;
+    const int n = GetCanvasCount();
+    for (int c = 0; c < (n > 0 ? n : 1); ++c) {
+      if (!OverlayOn(c)) continue;
+      wxWindow* w = n > 0 ? GetCanvasByIndex(c) : GetOCPNCanvasWindow();
+      if (w) RequestRefresh(w);
+    }
+  });
+  m_overlay_timer->Start(200);
+
   // Capabilities.
   //
   // WANTS_NMEA_EVENTS is what gets us SetPositionFixEx at all:
@@ -572,6 +651,10 @@ bool mayara_pi::DeInit() {
   DestroyChartMenu();
   // Destroy the window first (synchronously) so its panels' timers stop calling
   // into the client before we free it.
+  if (m_overlay_timer) {
+    m_overlay_timer->Stop();
+    m_overlay_timer.reset();
+  }
   if (m_heartbeat) {
     m_heartbeat->Stop();
     m_heartbeat.reset();
@@ -615,6 +698,25 @@ bool mayara_pi::DeInit() {
 
 static const char* kConfigGroup = "/PlugIns/mayara";
 
+namespace {
+// The per-window entries in the current config group: (window number, key)
+// for each Win<n>_radar and Win<n>_allRadars.
+std::vector<std::pair<int, wxString>> PpiWindowEntries(wxFileConfig* cfg) {
+  std::vector<std::pair<int, wxString>> out;
+  wxString key;
+  long cookie = 0;
+  for (bool more = cfg->GetFirstEntry(key, cookie); more;
+       more = cfg->GetNextEntry(key, cookie)) {
+    if (!key.StartsWith("Win")) continue;
+    if (!key.EndsWith("_radar") && !key.EndsWith("_allRadars")) continue;
+    long k = -1;
+    if (key.Mid(3).BeforeFirst('_').ToLong(&k) && k >= 0)
+      out.emplace_back(static_cast<int>(k), key);
+  }
+  return out;
+}
+}  // namespace
+
 void mayara_pi::LoadConfig() {
   wxFileConfig* cfg = GetOCPNConfigObject();
   if (!cfg) return;
@@ -622,6 +724,19 @@ void mayara_pi::LoadConfig() {
   int windows = 1;
   cfg->Read("WindowsCount", &windows, 1);
   m_windows_count = windows < 1 ? 1 : windows;
+  m_ppi_all_radars.clear();
+  m_ppi_radar.clear();
+  // Every Win<n>_radar / Win<n>_allRadars entry, whatever n: there are as
+  // many windows as the radars need.
+  for (const auto& [k, key] : PpiWindowEntries(cfg)) {
+    if (key.EndsWith("_radar")) {
+      wxString id;
+      if (cfg->Read(key, &id) && !id.IsEmpty()) m_ppi_radar[k] = id.ToStdString();
+    } else {
+      bool all = false;
+      if (cfg->Read(key, &all) && all) m_ppi_all_radars.insert(k);
+    }
+  }
   LoadPalettes(cfg);
   long hs = 0, hto = 5, lvl = 0;
   bool cog = false;
@@ -767,6 +882,12 @@ void mayara_pi::LoadConfig() {
   m_windows_visible = shown;  // restored on the next fix (see SetPositionFixEx)
   bool docked = false;
   cfg->Read("Docked", &docked, false);
+#ifdef __ANDROID__
+  // OpenCPN for Android sends every touch inside its window to the chart,
+  // taps included, so a docked pane cannot be used at all: the floating
+  // window, a window of its own, is the only host there.
+  docked = false;
+#endif
   m_docked = docked;
   // wxFRAME_FLOAT_ON_PARENT is technically a global NSWindowLevel on macOS
   // too (see m_ppi_stay_on_top), not truly parent-scoped -- but live testing
@@ -952,6 +1073,16 @@ void mayara_pi::SaveWindowState() {
   cfg->Flush();
 }
 
+// `r` made to fit `area`: no larger than it, and moved onto it if it hangs off.
+static wxRect FitInArea(wxRect r, const wxRect& area) {
+  if (area.IsEmpty()) return r;
+  r.width = std::min(r.width, area.width);
+  r.height = std::min(r.height, area.height);
+  r.x = std::max(area.x, std::min(r.x, area.GetRight() - r.width + 1));
+  r.y = std::max(area.y, std::min(r.y, area.GetBottom() - r.height + 1));
+  return r;
+}
+
 bool mayara_pi::RestoreWindowGeometry() {
   wxFileConfig* cfg = GetOCPNConfigObject();
   if (!cfg) return false;
@@ -966,8 +1097,18 @@ bool mayara_pi::RestoreWindowGeometry() {
     if (cfg->Read(wxString::Format("Win%d_x", k), &x) &&
         cfg->Read(wxString::Format("Win%d_y", k), &y) &&
         cfg->Read(wxString::Format("Win%d_w", k), &w) &&
-        cfg->Read(wxString::Format("Win%d_h", k), &h) && w > 80 && h > 80)
-      m_windows[i]->SetWindowRect(wxRect(x, y, w, h));
+        cfg->Read(wxString::Format("Win%d_h", k), &h) && w > 80 && h > 80) {
+      // Saved before a resolution change, or on a display since unplugged,
+      // it may not fit where it is now: keep it on the display it was saved
+      // on, or the window's own when that one is gone.
+      const wxRect saved(x, y, w, h);
+      int d = wxDisplay::GetFromPoint(
+          wxPoint(saved.x + saved.width / 2, saved.y + saved.height / 2));
+      if (d == wxNOT_FOUND) d = wxDisplay::GetFromPoint(saved.GetTopLeft());
+      if (d == wxNOT_FOUND) d = DisplayIndexOf(m_windows[i]);
+      const wxRect area = wxDisplay(d).GetClientArea();
+      m_windows[i]->SetWindowRect(FitInArea(saved, area));
+    }
   }
   return true;
 }
@@ -1008,6 +1149,15 @@ void mayara_pi::SaveConfig() {
   if (!cfg) return;
   cfg->SetPath(kConfigGroup);
   cfg->Write("WindowsCount", m_windows_count);
+  // Only the windows showing all radars are written; drop the rest.
+  for (const auto& [k, key] : PpiWindowEntries(cfg))
+    if (key.EndsWith("_allRadars") && !m_ppi_all_radars.count(k))
+      cfg->DeleteEntry(key);
+  for (int k : m_ppi_all_radars)
+    cfg->Write(wxString::Format("Win%d_allRadars", k), true);
+  for (const auto& kv : m_ppi_radar)
+    cfg->Write(wxString::Format("Win%d_radar", kv.first),
+               wxString::FromUTF8(kv.second.c_str()));
   SavePalettes(cfg);
   cfg->Write("HeadingSource", static_cast<long>(m_diag.heading_source));
   cfg->Write("HeadingTimeout", static_cast<long>(m_diag.heading_timeout_s));
@@ -1115,7 +1265,7 @@ void mayara_pi::ShowAccessDialog() {
         "Ask the server for permission below, then approve the request in the "
         "Signal K web interface under Security -> Access Requests. The "
         "permission is remembered, so this is only needed once."));
-  intro->Wrap(intro->FromDIP(420));
+  WrapLabel(intro, 420);
   top->Add(intro, 0, wxALL, 12);
 
   m_access_status = new wxStaticText(dlg, wxID_ANY, wxEmptyString);
@@ -1185,7 +1335,7 @@ void mayara_pi::UpdateAccessDialog() {
   if (line == m_access_last_line) return;  // called once a second; don't churn
   m_access_last_line = line;
   m_access_status->SetLabel(line);
-  m_access_status->Wrap(m_access_status->FromDIP(420));
+  WrapLabel(m_access_status, 420);
   if (m_access_button) m_access_button->Enable(can_ask);
   m_access_dialog->Layout();
   m_access_dialog->Fit();
@@ -1695,6 +1845,7 @@ void mayara_pi::ShowRadarMenu(int canvas) {
       [this, p](bool on) {
         if (m_client) SetRangeAutoFor(m_client->RadarId(p->RadarIndex()), on);
       });
+#ifndef __ANDROID__  // no docking there (see LoadConfig)
   p->SetDockControl([this]() { return m_docked; },
                     [this](bool on) {
                       if (on == m_docked) return;
@@ -1703,6 +1854,7 @@ void mayara_pi::ShowRadarMenu(int canvas) {
                       if (m_parent_window)
                         m_parent_window->CallAfter([this]() { RebuildWindows(); });
                     });
+#endif
   p->SetPrefsControl([this]() { return m_prefs; },
                      [this](const PpiPrefs& q) {
                        m_prefs = q;
@@ -2105,14 +2257,14 @@ void mayara_pi::ShowSearchDialog() {
       _("Looking for a Signal K server with mayara-server on the network...\n\n"
         "If it isn't found automatically, enter the address of your Signal K "
         "server or a Mayara server below."));
-  intro->Wrap(intro->FromDIP(400));
+  WrapLabel(intro, 400);
   top->Add(intro, 0, wxALL, 12);
 
   auto* row = new wxBoxSizer(wxHORIZONTAL);
   row->Add(new wxStaticText(dlg, wxID_ANY, _("Host / IP:")), 0,
            wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
   auto* host = new wxTextCtrl(dlg, wxID_ANY, wxEmptyString, wxDefaultPosition,
-                              dlg->FromDIP(wxSize(220, -1)));
+                              DipOf(dlg, wxSize(220, -1)));
   row->Add(host, 1, wxALIGN_CENTER_VERTICAL);
   top->Add(row, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
 
@@ -2197,7 +2349,7 @@ void mayara_pi::ShowNoRadarNotice(const std::string& server_url,
                 wxString::FromUTF8(server_url.c_str()))
           : wxString(_("No radar found by mayara -- I recommend you open the "
                        "following link to investigate why:")));
-  msg->Wrap(msg->FromDIP(400));
+  WrapLabel(msg, 400);
   top->Add(msg, 0, wxALL, 12);
   if (!url.IsEmpty()) {
     auto* link = new wxHyperlinkCtrl(dlg, wxID_ANY, url, url);
@@ -2319,7 +2471,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
   auto* extra_args = new wxTextCtrl(
       spage, wxID_ANY,
       wxString::FromUTF8(m_server->Options().extra_args.c_str()),
-      wxDefaultPosition, spage->FromDIP(wxSize(240, -1)));
+      wxDefaultPosition, DipOf(spage, wxSize(240, -1)));
   erow->Add(extra_args, 1, wxALIGN_CENTER_VERTICAL);
   // What can go in that field is whatever the installed server accepts, and
   // only it knows: show its own --help rather than a copy that would drift.
@@ -2334,7 +2486,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
         "radar or feature not yet exposed above. Run through a shell, so "
         "anyone able to change this setting can run arbitrary commands as "
         "you -- only set it yourself, on a computer you trust."));
-  ehint->Wrap(ehint->FromDIP(330));
+  WrapLabel(ehint, 330);
   lbox->Add(ehint, 0, wxTOP, 2);
   sbox->Add(lbox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 24);
 
@@ -2345,7 +2497,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
             wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
   auto* server = new wxTextCtrl(
       spage, wxID_ANY, wxString::FromUTF8(m_explicit_server_url.c_str()),
-      wxDefaultPosition, spage->FromDIP(wxSize(240, -1)));
+      wxDefaultPosition, DipOf(spage, wxSize(240, -1)));
   nrow->Add(server, 1, wxALIGN_CENTER_VERTICAL);
   nbox->Add(nrow, 0, wxEXPAND | wxBOTTOM, 4);
   auto* shint = new wxStaticText(
@@ -2353,7 +2505,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       _("Blank = find it automatically (mDNS, or the Signal K server OpenCPN "
         "is set up for). Otherwise a host or host:port - :3000 for Signal K, "
         ":6502 for mayara."));
-  shint->Wrap(shint->FromDIP(330));
+  WrapLabel(shint, 330);
   nbox->Add(shint, 0);
   sbox->Add(nbox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 24);
   spage->SetSizer(sbox);
@@ -2395,7 +2547,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       _("Radars are spread evenly across the windows. One window shows all "
         "radars; more windows split them (e.g. 8 radars across 2 windows = 4 "
         "per window)."));
-  whint->Wrap(whint->FromDIP(330));
+  WrapLabel(whint, 330);
   dbox->Add(whint, 0, wxALL, 8);
 
   auto* cb_top =
@@ -2406,15 +2558,15 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       dpage, wxID_ANY,
       _("Floating windows only -- a docked one already sits inside OpenCPN's "
         "own window, on top of nothing else."));
-  thint->Wrap(330);
+  WrapLabel(thint, 330);
   dbox->Add(thint, 0, wxALL, 8);
 
   // 7pt as the floor: anything below reads as unreadably small, so rather
   // than let the spinner reach it, an override that's off (unchecked) is how
   // the user gets back to OpenCPN's own default size.
   const int kMinMenuFontPt = 7;
-  const int default_pt = wxSystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT)
-                             .GetPointSize();
+  const int default_pt =
+      PointSizeOf(wxSystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT));
   auto* cb_font =
       new wxCheckBox(dpage, wxID_ANY, _("Override menu font size"));
   cb_font->SetValue(m_menu_font_pt > 0);
@@ -2435,7 +2587,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
   auto* fhint = new wxStaticText(
       dpage, wxID_ANY,
       _("Applies to the radar controls (PPI window and chart menu)."));
-  fhint->Wrap(330);
+  WrapLabel(fhint, 330);
   dbox->Add(fhint, 0, wxALL, 8);
 
   dbox->Add(new wxStaticLine(dpage), 0, wxEXPAND | wxALL, 8);
@@ -2449,7 +2601,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       dpage, wxID_ANY,
       _("OpenCPN's own notification icon still marks a guard-zone alarm "
         "either way; this only controls the audible chime."));
-  ahint->Wrap(ahint->FromDIP(330));
+  WrapLabel(ahint, 330);
   dbox->Add(ahint, 0, wxALL, 8);
 
   dpage->SetSizer(dbox);
@@ -2472,7 +2624,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
         "drive the chart's heading and its targets appear in OpenCPN's target "
         "list alongside AIS. Leave both off if another source already "
         "provides them."));
-  fdhint->Wrap(fdhint->FromDIP(330));
+  WrapLabel(fdhint, 330);
   fdbox->Add(fdhint, 0, wxALL, 8);
   fdpage->SetSizer(fdbox);
   book->AddPage(fdpage, _("Feed OpenCPN"));
@@ -2539,7 +2691,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
         "magenta and green throughout, so a moving target can never be read "
         "as an echo. Changing a colour on a built-in copies it to a profile "
         "of your own first."));
-  chint->Wrap(chint->FromDIP(330));
+  WrapLabel(chint, 330);
   cbox->Add(chint, 0, wxALL, 8);
   cpage->SetSizer(cbox);
   book->AddPage(cpage, _("Colours"));
@@ -2766,7 +2918,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
                                    ? _("mayara-server %s, running.")
                                    : _("mayara-server %s, installed."),
                                m_server->InstalledVersion()));
-    lstatus->Wrap(lstatus->FromDIP(330));
+    WrapLabel(lstatus, 330);
     lstatus->Enable(local);
     // Offer the download when it is missing or a newer release exists.
     const bool can_get =
@@ -2792,7 +2944,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
                                           : _("Server log: %s (not written "
                                               "yet)"),
                                       logfile));
-    logpath->Wrap(logpath->FromDIP(330));
+    WrapLabel(logpath, 330);
     logpath->Enable(local);
     logbtn->Show(installed);
     logbtn->Enable(local && have_log);
@@ -2839,7 +2991,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
     auto* hbox = new wxBoxSizer(wxVERTICAL);
     auto* help = new wxTextCtrl(
         &hd, wxID_ANY, _("Asking mayara-server..."), wxDefaultPosition,
-        hd.FromDIP(wxSize(640, 440)),
+        DipOf(&hd, wxSize(640, 440)),
         wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP | wxHSCROLL);
     help->SetFont(wxFont(wxFontInfo().Family(wxFONTFAMILY_TELETYPE)));
     hbox->Add(help, 1, wxEXPAND | wxALL, 8);
@@ -3262,6 +3414,16 @@ void mayara_pi::RebuildWindows() {
       win = new MayaraPpiWindow(m_aui->GetManagedWindow(), m_client.get(), grp);
       win->SetDockedHost(m_aui);
       const wxString pane_name = wxString::Format("mayara-%d", pane_no);
+      // In DIPs: raw pixels made the column about a third as wide as the
+      // controls on a tablet, and the power buttons ran off the screen. The
+      // preferred width is capped so the chart keeps most of a small display.
+      const wxWindow* host = m_aui->GetManagedWindow();
+      const wxSize min_size = DipOf(host, wxSize(300, 240));
+      wxSize best_size = DipOf(host, wxSize(420, 900));
+      const wxRect area = wxDisplay(DisplayIndexOf(host)).GetClientArea();
+      if (!area.IsEmpty())
+        best_size.x = std::max(min_size.x, std::min(best_size.x,
+                                                    area.width * 2 / 5));
       wxAuiPaneInfo pane;
       pane.Name(pane_name)
           .Caption(win->Title())
@@ -3272,13 +3434,13 @@ void mayara_pi::RebuildWindows() {
           .Dockable(true)
           .Floatable(true)
           .CloseButton(true)
-          .MinSize(300, 240)
-          .BestSize(420, 900);
+          .MinSize(min_size)
+          .BestSize(best_size);
       // Restore this pane's saved AUI layout, then re-assert identity/caption.
       const wxString saved = SavedPaneInfo(pane_no);
       if (!saved.IsEmpty()) {
         m_aui->LoadPaneInfo(saved, pane);
-        pane.Name(pane_name).Caption(win->Title()).MinSize(320, 240);
+        pane.Name(pane_name).Caption(win->Title()).MinSize(min_size);
       }
       // Shown/hidden is decided once, after every window in this rebuild
       // exists (see RestoreWindowShown()); AddPane just needs a starting
@@ -3315,12 +3477,18 @@ void mayara_pi::RebuildWindows() {
       // Debian trixie with the PPI unticked, leaving just the controls.
       const long style = (wxDEFAULT_FRAME_STYLE & ~wxMINIMIZE_BOX) |
                          (m_ppi_stay_on_top ? wxFRAME_FLOAT_ON_PARENT : 0);
-      const wxSize initial = m_parent_window->FromDIP(wxSize(880, 560));
+      // No larger than the screen: on a tablet 880 x 560 DIPs is wider and
+      // taller than the display, and the icon bar at the right edge, with the
+      // controls' menu button, was off it.
+      wxSize initial = DipOf(m_parent_window, wxSize(880, 560));
+      const wxRect area =
+          wxDisplay(DisplayIndexOf(m_parent_window)).GetClientArea();
+      if (!area.IsEmpty()) initial.DecTo(area.GetSize());
       auto* frame = new wxFrame(m_parent_window, wxID_ANY, wxEmptyString,
                                 wxDefaultPosition, initial, style);
       win = new MayaraPpiWindow(frame, m_client.get(), grp);
       frame->SetTitle(win->Title());
-      frame->SetMinSize(frame->FromDIP(wxSize(480, 320)));
+      frame->SetMinSize(DipOf(frame, wxSize(480, 320)));
       auto* fs = new wxBoxSizer(wxVERTICAL);
       fs->Add(win, 1, wxEXPAND);
       frame->SetSizer(fs);
@@ -3345,6 +3513,7 @@ void mayara_pi::RebuildWindows() {
                            });
     win->SetSettingsControl([this, win]() { ShowSettings(win); });
     win->SetAutoLayoutControl([this]() { AutoLayoutWindows(/*reflow=*/true); });
+#ifndef __ANDROID__  // no docking there (see LoadConfig)
     win->SetDockControl([this]() { return m_docked; },
                         [this](bool on) {
                           if (on == m_docked) return;
@@ -3356,6 +3525,7 @@ void mayara_pi::RebuildWindows() {
                             m_parent_window->CallAfter(
                                 [this]() { RebuildWindows(); });
                         });
+#endif
     win->SetNavProvider([this]() { return m_nav; });
     win->SetChartCursorProvider(
         [this](int radar) { return ChartCursorFor(radar); });
@@ -3393,6 +3563,24 @@ void mayara_pi::RebuildWindows() {
                             for (MayaraPpiWindow* w : m_windows)
                               if (w) w->ApplyPrefs();
                           });
+    const int win_no = static_cast<int>(m_windows.size());
+    win->SetRadarChoiceHandlers(
+        [this, win_no]() { return m_ppi_all_radars.count(win_no) > 0; },
+        [this, win_no](bool on) {
+          if (on)
+            m_ppi_all_radars.insert(win_no);
+          else
+            m_ppi_all_radars.erase(win_no);
+          SaveConfig();
+        },
+        [this, win_no]() {
+          auto it = m_ppi_radar.find(win_no);
+          return it == m_ppi_radar.end() ? std::string() : it->second;
+        },
+        [this, win_no](const std::string& id) {
+          m_ppi_radar[win_no] = id;
+          SaveConfig();
+        });
     m_windows.push_back(win);
   }
   // Each window's own shown/hidden state, when it matches this rebuild;
@@ -3777,17 +3965,8 @@ bool mayara_pi::RenderGLOverlayMultiCanvas(wxGLContext* pcontext,
   std::vector<OverlayItem> items = OverlayItems(canvasIndex);
   if (items.empty()) return false;
 
-  glEnable(GL_BLEND);
-  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-  glEnable(GL_TEXTURE_2D);
-  const float alpha = m_prefs.overlay_alpha / 100.0f;
-  glColor4f(m_radar_intensity, m_radar_intensity, m_radar_intensity, alpha);
-
-  // DrawRadarOverlay selects GL_MODELVIEW; glPopMatrix() undoes its matrix
-  // contents but not that selection, so restore whatever mode the caller had
-  // before handing control back.
-  GLint saved_matrix_mode;
-  glGetIntegerv(GL_MATRIX_MODE, &saved_matrix_mode);
+  if (!m_gl) m_gl.reset(new GlOverlay);
+  if (!m_gl->Begin(vp->pix_width, vp->pix_height)) return false;
 
   // Each radar is drawn as an annulus from the next-shorter shown radar's range
   // out to its own range; the shortest is a full disc. So the shorter radar
@@ -3801,14 +3980,11 @@ bool mayara_pi::RenderGLOverlayMultiCanvas(wxGLContext* pcontext,
     if (DrawRadarOverlay(items[k].idx, vp, inner)) drew = true;
   }
 
-  glBindTexture(GL_TEXTURE_2D, 0);
-  glDisable(GL_TEXTURE_2D);
   // Guard zones over the chart, in the same colours as the PPI so a zone reads
   // as the same thing in both places.
   if (m_prefs.overlay_zones)
     for (const OverlayItem& it : items) DrawZonesOverlay(it.idx, vp);
-  glDisable(GL_BLEND);
-  glMatrixMode(saved_matrix_mode);
+  m_gl->End();
   return drew;
 }
 
@@ -3823,6 +3999,10 @@ bool mayara_pi::DrawRadarOverlay(int index, PlugIn_ViewPort* vp,
   if (!ResolvePosition(index, &lat, &lon, nullptr)) return false;
 
   OverlayTex& t = m_overlay_tex[index];
+  // A context OpenCPN replaced took the texture with it: make a new one and
+  // upload again. Only a name that was uploaded to is checked -- a name is
+  // a texture once bound, and one still waiting for its first picture is not.
+  if (t.tex != 0 && t.gen != ~0ull && !glIsTexture(t.tex)) t.tex = 0;
   if (t.tex == 0) {
     glGenTextures(1, &t.tex);
     t.gen = ~0ull;
@@ -3861,38 +4041,12 @@ bool mayara_pi::DrawRadarOverlay(int index, PlugIn_ViewPort* vp,
   if (!ResolveHeading(index, &heading, nullptr)) return false;
   const double rot_deg = heading + vp->rotation * 180.0 / M_PI;
 
-  glBindTexture(GL_TEXTURE_2D, t.tex);
-  glMatrixMode(GL_MODELVIEW);
-  glPushMatrix();
-  glTranslatef(center.x, center.y, 0.0f);
-  glRotatef(rot_deg, 0.0f, 0.0f, 1.0f);
-  glScalef(radius_px, radius_px, 1.0f);
-
-  if (inner_frac <= 0.0) {
-    // Full disc. Texcoord = (0.5 + 0.5*vertex).
-    glBegin(GL_QUADS);
-    glTexCoord2f(0.0f, 0.0f); glVertex2f(-1.0f, -1.0f);
-    glTexCoord2f(1.0f, 0.0f); glVertex2f(1.0f, -1.0f);
-    glTexCoord2f(1.0f, 1.0f); glVertex2f(1.0f, 1.0f);
-    glTexCoord2f(0.0f, 1.0f); glVertex2f(-1.0f, 1.0f);
-    glEnd();
-  } else {
-    // Annulus from inner_frac to 1.0 -- the inner circle is not drawn, so a
-    // shorter-range radar occludes this one there.
-    const int kSeg = 96;
-    const double ri = std::min(0.999, inner_frac);
-    glBegin(GL_TRIANGLE_STRIP);
-    for (int i = 0; i <= kSeg; ++i) {
-      const double a = 2.0 * M_PI * i / kSeg;
-      const double c = std::cos(a), s = std::sin(a);
-      const float ix = static_cast<float>(ri * c), iy = static_cast<float>(ri * s);
-      const float ox = static_cast<float>(c), oy = static_cast<float>(s);
-      glTexCoord2f(0.5f + 0.5f * ix, 0.5f + 0.5f * iy); glVertex2f(ix, iy);
-      glTexCoord2f(0.5f + 0.5f * ox, 0.5f + 0.5f * oy); glVertex2f(ox, oy);
-    }
-    glEnd();
-  }
-  glPopMatrix();
+  // Annulus from inner_frac out (the inner circle is left to a shorter-range
+  // radar), or the whole disc when inner_frac is 0.
+  const float alpha = m_prefs.overlay_alpha / 100.0f;
+  m_gl->TexturedStrip(
+      t.tex, EchoDiscStrip(center.x, center.y, radius_px, rot_deg, inner_frac),
+      m_radar_intensity, m_radar_intensity, m_radar_intensity, alpha);
   return true;
 }
 
@@ -3923,34 +4077,11 @@ void mayara_pi::DrawZonesOverlay(int index, PlugIn_ViewPort* vp) {
     ZoneRing ring;
     if (!GuardZoneRing(ctrl->Value(kGuardZoneIds[z]), base, ppm, &ring))
       continue;
-    const double r_in = ring.r_in, r_out = ring.r_out;
-    const double a0 = ring.a0, a1 = ring.a1;
-    const Rgba& f = kGuardZoneStyles[z].fill;
-    const Rgba& l = kGuardZoneStyles[z].stroke;
-    const int seg = std::max(8, static_cast<int>((a1 - a0) * 24));
-
-    glColor4ub(f.r, f.g, f.b, f.a);
-    glBegin(GL_TRIANGLE_STRIP);
-    for (int i = 0; i <= seg; ++i) {
-      const double a = a0 + (a1 - a0) * i / seg;
-      const double c = std::cos(a), sn = std::sin(a);
-      glVertex2f(centre.x + r_in * c, centre.y + r_in * sn);
-      glVertex2f(centre.x + r_out * c, centre.y + r_out * sn);
-    }
-    glEnd();
-
-    glColor4ub(l.r, l.g, l.b, l.a);
-    glLineWidth(1.0f);
-    for (double r : {r_in, r_out}) {
-      glBegin(GL_LINE_STRIP);
-      for (int i = 0; i <= seg; ++i) {
-        const double a = a0 + (a1 - a0) * i / seg;
-        glVertex2f(centre.x + r * std::cos(a), centre.y + r * std::sin(a));
-      }
-      glEnd();
-    }
+    const ZoneShape shape = GuardZoneShape(ring, centre.x, centre.y);
+    m_gl->FillStrip(shape.fill, kGuardZoneStyles[z].fill);
+    m_gl->LineStrip(shape.inner_edge, kGuardZoneStyles[z].stroke);
+    m_gl->LineStrip(shape.outer_edge, kGuardZoneStyles[z].stroke);
   }
-  glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 void mayara_pi::SetPositionFixEx(PlugIn_Position_Fix_Ex& pfix) {

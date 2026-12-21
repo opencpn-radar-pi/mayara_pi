@@ -2,6 +2,8 @@
  * mayara_pi - owner-drawn, theme-aware controls.
  *****************************************************************************/
 #include "ThemedControls.h"
+#include "PopupCompat.h"
+#include "WxCompat.h"
 
 #include <algorithm>
 #include <functional>
@@ -30,12 +32,12 @@ wxColour Blend(const wxColour& a, const wxColour& b, double t) {
 // and on Windows in plain system colours no matter what theme is active).
 // Not in the anonymous namespace above: ThemedChoice needs to forward-declare
 // and hold a pointer to it (see ThemedControls.h for why).
-class ThemedChoicePopup : public wxPopupTransientWindow {
+class ThemedChoicePopup : public TransientPopup {
  public:
   ThemedChoicePopup(wxWindow* parent, const MayaraTheme& theme,
                     std::vector<wxString> items, int selection,
                     std::function<void(int)> on_pick)
-      : wxPopupTransientWindow(parent, wxBORDER_NONE),
+      : TransientPopup(parent, wxBORDER_NONE),
         m_theme(theme),
         m_items(std::move(items)),
         m_selection(selection),
@@ -112,7 +114,7 @@ class ThemedChoicePopup : public wxPopupTransientWindow {
     // places it directly, left-aligned under the anchor, flipping above and
     // clamping sideways only if it wouldn't otherwise fit on screen.
     const wxPoint top_left = anchor->ClientToScreen(wxPoint(0, 0));
-    const wxRect screen = wxDisplay(anchor).GetGeometry();
+    const wxRect screen = wxDisplay(DisplayIndexOf(anchor)).GetGeometry();
     wxPoint pos(top_left.x, top_left.y + anchor->GetSize().y);
     if (pos.y + h > screen.GetBottom()) {
       const int above_y = top_left.y - h;
@@ -120,7 +122,7 @@ class ThemedChoicePopup : public wxPopupTransientWindow {
     }
     pos.x = std::clamp(pos.x, screen.GetLeft(),
                        std::max(screen.GetLeft(), screen.GetRight() - w));
-    Move(pos);
+    MoveOnScreen(pos);
     Popup();
     m_watch_timer.Start(60);
   }
@@ -133,7 +135,7 @@ class ThemedChoicePopup : public wxPopupTransientWindow {
     if (m_dismissed) return;
     m_dismissed = true;
     m_watch_timer.Stop();
-    if (wxWindow* p = GetParent()) p->SetFocus();  // back to the closed button
+    if (wxWindow* p = PopupOwner()) p->SetFocus();  // back to the closed button
     if (m_on_close) m_on_close(m_reopen_suppressed);
     Destroy();
   }
@@ -172,7 +174,7 @@ class ThemedChoicePopup : public wxPopupTransientWindow {
     std::function<void(int)> cb = m_on_pick;
     DismissAndNotify();
     if (i >= 0 && cb) {
-      if (wxWindow* p = GetParent())
+      if (wxWindow* p = PopupOwner())
         p->CallAfter([cb, i]() { cb(i); });
       else
         cb(i);
@@ -278,13 +280,16 @@ class ThemedChoicePopup : public wxPopupTransientWindow {
   // never happens here -- see the comment in the ctor); watching the real
   // global button state sidesteps both and works the same on every platform.
   void OnWatchTimer(wxTimerEvent&) {
-    if (wxGetMouseState().LeftIsDown() &&
-        !GetScreenRect().Contains(wxGetMousePosition())) {
+    if ((wxGetMouseState().LeftIsDown() &&
+         !GetScreenRect().Contains(wxGetMousePosition())) ||
+        TakeOutsidePress(nullptr)) {
       // The button that's down now still owes a LEFT_UP somewhere -- if the
       // cursor is back over the anchor by then, that event reaches
       // ThemedChoice::OnClick() and would otherwise open a brand new popup
-      // for what the user experiences as one continuous press.
-      m_reopen_suppressed = true;
+      // for what the user experiences as one continuous press. A tap that
+      // has already been released owes nothing, and suppressing then would
+      // swallow the next real tap on the anchor.
+      m_reopen_suppressed = wxGetMouseState().LeftIsDown();
       DismissAndNotify();
     }
   }
@@ -314,7 +319,7 @@ ThemedButton::ThemedButton(wxWindow* parent, const wxString& label,
   // font it will actually be painted in.
   if (theme.menu_font_pt > 0) {
     wxFont f = GetFont();
-    f.SetPointSize(theme.menu_font_pt);
+    SetPointSizeOf(f, theme.menu_font_pt);
     SetFont(f);
   }
   SetLabel(label);  // sets the min size from the text; see below
@@ -407,7 +412,7 @@ ThemedSlider::ThemedSlider(wxWindow* parent, const MayaraTheme& theme)
   SetBackgroundStyle(wxBG_STYLE_PAINT);
   if (theme.menu_font_pt > 0) {
     wxFont f = GetFont();
-    f.SetPointSize(theme.menu_font_pt);
+    SetPointSizeOf(f, theme.menu_font_pt);
     SetFont(f);
   }
   SetMinSize(wxSize(FromDIP(90), FromDIP(24)));
@@ -486,7 +491,7 @@ ThemedChoice::ThemedChoice(wxWindow* parent, const MayaraTheme& theme)
   // text against the window's current font.
   if (theme.menu_font_pt > 0) {
     wxFont f = GetFont();
-    f.SetPointSize(theme.menu_font_pt);
+    SetPointSizeOf(f, theme.menu_font_pt);
     SetFont(f);
   }
   SetMinSize(wxSize(FromDIP(60), FromDIP(26)));
