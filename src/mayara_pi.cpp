@@ -1115,12 +1115,19 @@ bool mayara_pi::RestoreWindowGeometry() {
         cfg->Read(wxString::Format("Win%d_w", k), &w) &&
         cfg->Read(wxString::Format("Win%d_h", k), &h) && w > 80 && h > 80) {
       // Saved before a resolution change, or on a display since unplugged,
-      // it may not fit where it is now: keep it on the display it was saved
-      // on, or the window's own when that one is gone.
+      // it may not fit where it is now: keep it on the display it overlaps
+      // most, or the window's own when it overlaps none.
       const wxRect saved(x, y, w, h);
-      int d = wxDisplay::GetFromPoint(
-          wxPoint(saved.x + saved.width / 2, saved.y + saved.height / 2));
-      if (d == wxNOT_FOUND) d = wxDisplay::GetFromPoint(saved.GetTopLeft());
+      int d = wxNOT_FOUND;
+      long best = 0;
+      for (unsigned n = 0; n < wxDisplay::GetCount(); ++n) {
+        const wxRect o = wxDisplay(n).GetGeometry().Intersect(saved);
+        const long a = static_cast<long>(o.width) * o.height;
+        if (!o.IsEmpty() && a > best) {
+          best = a;
+          d = static_cast<int>(n);
+        }
+      }
       if (d == wxNOT_FOUND) d = DisplayIndexOf(m_windows[i]);
       const wxRect area = wxDisplay(d).GetClientArea();
       m_windows[i]->SetWindowRect(FitInArea(saved, area));

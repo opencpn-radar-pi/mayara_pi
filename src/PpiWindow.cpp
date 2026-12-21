@@ -147,7 +147,22 @@ class DockGrip : public wxWindow {
     if (!pane.IsOk() || !pane.IsDocked()) return;
     const wxWindow* frame = m_aui->GetManagedWindow();
     const int lo = std::max(FromDIP(120), pane.min_size.x);
-    const int hi = frame->GetClientSize().x - FromDIP(160);  // leave a chart
+    // Leave a chart: wxAUI gives the centre what the docks leave over, so
+    // count the other docks on the left and right as well.
+    int others = 0;
+    const wxAuiPaneInfoArray& panes = m_aui->GetAllPanes();
+    for (size_t n = 0; n < panes.GetCount(); ++n) {
+      const wxAuiPaneInfo& p = panes.Item(n);
+      if (!p.IsOk() || !p.IsShown() || !p.IsDocked() || !p.window) continue;
+      if (p.dock_direction != wxAUI_DOCK_LEFT &&
+          p.dock_direction != wxAUI_DOCK_RIGHT)
+        continue;
+      if (p.dock_direction == pane.dock_direction &&
+          p.dock_layer == pane.dock_layer && p.dock_row == pane.dock_row)
+        continue;  // our own dock
+      others += p.window->GetSize().x;
+    }
+    const int hi = frame->GetClientSize().x - others - FromDIP(160);
     w = std::max(lo, std::min(w, hi));
     if (std::abs(w - m_applied_w) < 2) return;
 
