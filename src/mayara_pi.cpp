@@ -3999,7 +3999,10 @@ bool mayara_pi::DrawRadarOverlay(int index, PlugIn_ViewPort* vp,
   if (!ResolvePosition(index, &lat, &lon, nullptr)) return false;
 
   OverlayTex& t = m_overlay_tex[index];
-  if (t.tex == 0) {
+  // A context OpenCPN replaced took the texture with it: make a new one and
+  // upload again. (A name is only a texture once bound, which the upload
+  // below does, so a fresh name passes this from the next frame on.)
+  if (t.tex == 0 || !glIsTexture(t.tex)) {
     glGenTextures(1, &t.tex);
     t.gen = ~0ull;
   }
