@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **i18n:** note why setting words repeat (#145) ([PR #145](https://github.com/opencpn-radar-pi/mayara_pi/pull/145))
 - **rendering:** follow the server's spoke processing method (#152) ([PR #152](https://github.com/opencpn-radar-pi/mayara_pi/pull/152))
 - **controls:** show and edit every angle in degrees, with a touch slider (#154) ([PR #154](https://github.com/opencpn-radar-pi/mayara_pi/pull/154))
+- **android:** leave the local mayara-server out of the Android build (#156) ([PR #156](https://github.com/opencpn-radar-pi/mayara_pi/pull/156))
 
 ### Changed
 
