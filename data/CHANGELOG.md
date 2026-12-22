@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **windows:** cover IXWebSocket with the old-runtime mutex opt-out (#150) ([PR #150](https://github.com/opencpn-radar-pi/mayara_pi/pull/150))
+- **rendering:** log the chart overlay mode for every GL context (#161) ([PR #161](https://github.com/opencpn-radar-pi/mayara_pi/pull/161))
 
 ## [0.1.5] - 2026-10-18
 
