@@ -65,9 +65,10 @@ mayara_pi needs **OpenCPN 5.14 or later** (it uses plugin API 1.21, which no
 > [forum thread](https://www.cruisersforum.com/forums/f134/new-radar-plugin-mayara_pi-in-beta-301792.html)
 > for background.
 
-mayara_pi is **not in OpenCPN's standard plugin catalogs yet** — neither the
-default `master` catalog nor `Beta` lists it, so it will not appear under
-**Options → Plugins** out of the box. There are two ways to install it.
+mayara_pi is in OpenCPN's **Beta** plugin catalog, but not in the default
+`master` one, so it will not appear under **Options → Plugins** out of the box.
+On a desktop, use one of the two options below; for a phone or tablet, see
+[Android](#android).
 
 ### Option A: import a package by hand
 
@@ -85,6 +86,7 @@ this way; Option B gives you those.
 | Debian 12 / 13 | `debian-<arch>-12-bookworm` / `debian-<arch>-13-trixie` |
 | Ubuntu 22.04 / 24.04 | `debian-<arch>-22.04-jammy` / `debian-<arch>-24.04-noble` |
 | Flatpak | `x86_64_flatpak` / `aarch64_flatpak` |
+| Android | `android-arm64` / `android-armhf`, matching the OpenCPN app |
 
 `<arch>` is `x86_64`, `arm64`, or `armhf` (Raspberry Pi OS 32-bit; Ubuntu
 only). On flatpak the file must live under your home directory, since the
@@ -131,6 +133,40 @@ everything in OpenCPN's **Beta** catalog as well, `alpha.xml` everything in
 channel rather than the default `master` one. To go back to `master`, open
 **Settings… → Ultra advanced >>>**, click **Clear**, **Save**, **Done**, and
 **Update Plugin Catalog** again.
+
+### Android
+
+Android packages are available from version 0.1.6. OpenCPN for Android hides
+its catalog settings, so choose the catalog in its config file:
+
+```
+/storage/emulated/0/Android/data/org.opencpn.opencpn/files/opencpn.conf
+```
+
+Android 11 and later keep most file managers out of `Android/data`; from a
+computer, `adb pull` and `adb push` may work instead.
+
+1. **Force-stop OpenCPN** (it rewrites its config file).
+2. In the existing `[Settings]` section, set these two lines, replacing any
+   that are already there:
+
+   ```ini
+   [Settings]
+   CatalogChannel=custom
+   CatalogCustomURL=https://raw.githubusercontent.com/opencpn-radar-pi/plugins/catalog/beta.xml
+   ```
+
+   For OpenCPN's own Beta catalog, use `CatalogChannel=Beta` (with a capital
+   B) and leave out the URL. It gets new versions later, once OpenCPN has
+   accepted them.
+3. Start OpenCPN, open the plugin options and tap **Update Plugin Catalog**.
+4. Select **Mayara**, install it, then enable it.
+
+To go back, set `CatalogChannel=master` and update the catalog again.
+
+To choose the catalog inside the app, or to import a package by hand, add
+`CatalogExpert=1` to the `[PlugIns]` section instead. That makes the
+**Settings...** and **Import plugin...** buttons appear.
 
 ## Building
 

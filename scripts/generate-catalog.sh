@@ -54,6 +54,8 @@ esac
 # upstream (no "fedora" target enum) -- the same reason the hand-submitted
 # catalog PRs have always left it out.
 targets=(
+  "android-arm64-16-android-arm64"
+  "android-armhf-16-android-armhf"
   "debian-arm64-12-bookworm"
   "debian-arm64-13-trixie"
   "debian-armhf-22.04-jammy"
@@ -100,7 +102,13 @@ retry_interval=10
   fi
 
   for t in "${targets[@]}"; do
-    name="mayara_pi-${pkg_version}-${t}-metadata"
+    # The Android upload step runs without OCPN_TARGET, so the part of the
+    # Cloudsmith package name after the version is empty there
+    # ("android-arm64-16--metadata"), although the file name has it.
+    case "$t" in
+      android-*) name="mayara_pi-${pkg_version}-${t%-android-*}--metadata" ;;
+      *)         name="mayara_pi-${pkg_version}-${t}-metadata" ;;
+    esac
     url="https://dl.cloudsmith.io/public/${repo}/raw/names/${name}/versions/${version}/mayara_pi-${pkg_version}-${t}.xml"
     deadline=$(( $(date +%s) + sync_timeout ))
     while :; do

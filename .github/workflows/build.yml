@@ -423,7 +423,7 @@ jobs:
   # reviewed. always() so one failed platform (which generate-catalog.sh
   # already tolerates, skipping just that target) does not skip this too.
   publish-catalog:
-    needs: [macos-universal, windows-msvc, linux, flatpak]
+    needs: [macos-universal, windows-msvc, linux, flatpak, android]
     # env is not readable from a job-level if (only github/needs/vars/inputs
     # are) -- the CLOUDSMITH_API_KEY check lives on the "Generate catalog"
     # step instead.
