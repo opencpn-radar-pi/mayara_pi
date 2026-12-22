@@ -318,7 +318,6 @@ struct GlOverlay::Impl {
   Mode mode = kUntried;
   Program textured, coloured;
   float mvp[16] = {0};
-  bool logged_mode = false;
 
   // Saved by Begin(), put back by End().
   GLint program = 0, array_buffer = 0, texture = 0;
@@ -379,13 +378,12 @@ struct GlOverlay::Impl {
       Drop(textured);
       Drop(coloured);
     }
-    if (!logged_mode) {
-      logged_mode = true;
-      wxLogMessage("mayara_pi: chart overlay draws with %s",
-                   mode == kShaders ? "shaders"
-                   : mode == kFixed ? "fixed-function OpenGL"
-                                    : "nothing (no usable shaders)");
-    }
+    // Choose() runs once per GL context, so this logs again after OpenGL is
+    // switched off and on: the log then shows what the new context got.
+    wxLogMessage("mayara_pi: chart overlay draws with %s",
+                 mode == kShaders ? "shaders"
+                 : mode == kFixed ? "fixed-function OpenGL"
+                                  : "nothing (no usable shaders)");
   }
 
   void Use(Program& p) {
