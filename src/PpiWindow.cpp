@@ -9,7 +9,9 @@
 #include <chrono>
 #include <cstdio>
 #include <cmath>
+#include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <wx/display.h>
@@ -148,8 +150,9 @@ class DockGrip : public wxWindow {
     const wxWindow* frame = m_aui->GetManagedWindow();
     const int lo = std::max(FromDIP(120), pane.min_size.x);
     // Leave a chart: wxAUI gives the centre what the docks leave over, so
-    // count the other docks on the left and right as well.
-    int others = 0;
+    // count the other docks on the left and right as well. Panes stacked in
+    // one dock share its width, so each dock counts once, at its widest.
+    std::map<std::tuple<int, int, int>, int> docks;
     const wxAuiPaneInfoArray& panes = m_aui->GetAllPanes();
     for (size_t n = 0; n < panes.GetCount(); ++n) {
       const wxAuiPaneInfo& p = panes.Item(n);
@@ -160,8 +163,11 @@ class DockGrip : public wxWindow {
       if (p.dock_direction == pane.dock_direction &&
           p.dock_layer == pane.dock_layer && p.dock_row == pane.dock_row)
         continue;  // our own dock
-      others += p.window->GetSize().x;
+      int& width = docks[{p.dock_direction, p.dock_layer, p.dock_row}];
+      width = std::max(width, p.window->GetSize().x);
     }
+    int others = 0;
+    for (const auto& dock : docks) others += dock.second;
     const int hi = frame->GetClientSize().x - others - FromDIP(160);
     w = std::max(lo, std::min(w, hi));
     if (std::abs(w - m_applied_w) < 2) return;
