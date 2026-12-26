@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **windows:** cover IXWebSocket with the old-runtime mutex opt-out (#150) ([PR #150](https://github.com/opencpn-radar-pi/mayara_pi/pull/150))
 - **rendering:** log the chart overlay mode for every GL context (#161) ([PR #161](https://github.com/opencpn-radar-pi/mayara_pi/pull/161))
 - restore windows on the display they overlap most; keep the chart reserve with other docks (#160) ([PR #160](https://github.com/opencpn-radar-pi/mayara_pi/pull/160))
+- **rendering:** drop spokes whose angle is out of range as an unsigned value (#167) ([PR #167](https://github.com/opencpn-radar-pi/mayara_pi/pull/167))
 
 ## [0.1.5] - 2026-10-18
 
