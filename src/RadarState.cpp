@@ -75,7 +75,9 @@ void RadarState::WriteSpoke(uint32_t angle, const uint8_t* data, size_t len,
                             uint32_t range_meters) {
   std::lock_guard<std::mutex> lock(m_);
   if (spokes_ <= 0 || maxlen_ <= 0) return;
-  if (static_cast<int>(angle) >= spokes_) return;
+  // Compared unsigned: angle is the server's 32-bit value, and as an int an
+  // angle of 2^31 or more is negative and would pass, giving a negative row.
+  if (angle >= static_cast<uint32_t>(spokes_)) return;
   if (len > static_cast<size_t>(maxlen_)) len = maxlen_;
 
   // On a range change the old echoes are at the wrong distance until re-swept,

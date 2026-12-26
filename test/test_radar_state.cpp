@@ -247,6 +247,21 @@ TEST_CASE("a spoke for an angle the radar does not have is dropped") {
   CHECK(s.CopyDisc(disc) == 0);
 }
 
+TEST_CASE("an angle that is negative as an int is dropped, not written") {
+  RadarState s;
+  s.Configure(4, 4, CountingLegend(5));
+  const uint64_t before = s.Generation();
+
+  const std::vector<uint8_t> echo{1, 1, 1, 1};
+  for (uint32_t angle : {0x80000000u, 0xfffffffcu, 0xffffffffu})
+    s.WriteSpoke(angle, echo.data(), echo.size(), 1852);
+
+  CHECK(s.Generation() == before);
+  CHECK(s.RangeMeters() == 0);
+  std::vector<uint8_t> disc;
+  CHECK(s.CopyDisc(disc) == 0);
+}
+
 TEST_CASE("a spoke longer than the configured maximum is clipped, not spilled") {
   Fixture f;
   f.Configure(4, 4, CountingLegend(5));
