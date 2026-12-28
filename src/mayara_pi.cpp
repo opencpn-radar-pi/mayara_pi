@@ -2252,8 +2252,10 @@ std::string mayara_pi::OpenCpnSignalKUrl() const {
 #if MAYARA_LOCAL_SERVER
 // A newer mayara-server than the one we installed: ask once per release, then
 // leave it to the Settings dialog. Never asked when offline (there is no
-// release to compare against) and never while a dialog is already up.
+// release to compare against), not before OpenCPN has finished starting, and
+// never while one of our own dialogs is already up.
 void mayara_pi::MaybeOfferServerUpdate() {
+  if (!m_ocpn_started || m_search_dialog || m_no_radar_notice_open) return;
   if (!m_server || !m_server->UpdateAvailable()) return;
   const std::string tag = m_server->Latest().tag;
   if (tag.empty() || tag == m_update_declined) return;
@@ -4140,6 +4142,9 @@ void mayara_pi::DrawZonesOverlay(int index, PlugIn_ViewPort* vp) {
 }
 
 void mayara_pi::SetPositionFixEx(PlugIn_Position_Fix_Ex& pfix) {
+#if MAYARA_LOCAL_SERVER
+  m_ocpn_started = true;
+#endif
   m_ownship_lat = pfix.Lat;
   m_ownship_lon = pfix.Lon;
   m_ownship_cog = pfix.Cog;
