@@ -198,6 +198,10 @@ class mayara_pi : public opencpn_plugin_121 {
 #if MAYARA_LOCAL_SERVER
   std::unique_ptr<MayaraServer> m_server;  // optional local mayara-server
   std::string m_update_declined;  // release tag the user said "later" to
+  // OpenCPN sends the first position fix (with or without a GPS) only once its
+  // deferred start-up is done; until then a modal dialog of ours would stall
+  // that start-up and leave a frozen app with no window.
+  bool m_ocpn_started = false;
 #endif
   PI_ColorScheme m_color_scheme = PI_GLOBAL_COLOR_SCHEME_DAY;
   float m_radar_intensity = 1.0f;
