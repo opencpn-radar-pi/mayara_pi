@@ -3157,6 +3157,9 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
     // save a choice that cannot start until the dialog is opened again.
     if (r_local->GetValue() && !m_server->Installed() &&
         MayaraServer::PlatformSupported()) {
+      // The new options first: DownloadAndInstall() starts the server, and
+      // it should start once, with them, not be restarted by SetOptions().
+      m_server->SetOptions(o);
       wxString error;
       if (!m_server->DownloadAndInstall(parent, &error) && !error.IsEmpty())
         wxMessageBox(error, _("Mayara"), wxOK | wxICON_WARNING, parent);
