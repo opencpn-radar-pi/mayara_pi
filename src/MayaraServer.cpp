@@ -408,8 +408,15 @@ bool MayaraServer::DownloadAndInstall(wxWindow* parent, wxString* error) {
   m_installed_version = wxString::FromUTF8(m_latest.tag.c_str());
   m_enabled = true;  // downloading it is the act of choosing to run it here
   SaveConfig();
-  Start();
+  const bool started = Start();
   Notify();
+  if (!started) {
+    *error = wxString::Format(
+        _("mayara-server was installed but did not start. Its log may say "
+          "why: %s"),
+        LogPath());
+    return false;
+  }
   return true;
 }
 

@@ -18,6 +18,7 @@
 #if wxCHECK_VERSION(3, 1, 6)
 #include <wx/bmpbndl.h>
 #endif
+#include <wx/busyinfo.h>
 #include <wx/clrpicker.h>
 #include <wx/dcmemory.h>
 #include <wx/display.h>
@@ -3160,6 +3161,15 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       // The new options first: DownloadAndInstall() starts the server, and
       // it should start once, with them, not be restarted by SetOptions().
       m_server->SetOptions(o);
+      // Pressed just after OpenCPN started, the release check may still be
+      // under way; it ends within its watchdog either way.
+      if (m_server->State() == MayaraServer::CheckState::kChecking) {
+        wxBusyInfo busy(_("Looking for a mayara-server download..."), parent);
+        while (m_server->State() == MayaraServer::CheckState::kChecking) {
+          wxMilliSleep(50);
+          wxYield();
+        }
+      }
       wxString error;
       if (!m_server->DownloadAndInstall(parent, &error) && !error.IsEmpty())
         wxMessageBox(error, _("Mayara"), wxOK | wxICON_WARNING, parent);
