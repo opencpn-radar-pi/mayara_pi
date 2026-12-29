@@ -69,6 +69,7 @@ targets=(
   "flatpak-x86_64-25.08-flatpak"
   "flatpak-x86_64-26.08-flatpak"
   "msvc-x86-wx32-10.0.20348-MSVC"
+  "msvc-64-x86_64-10.0.20348-MSVC"
 )
 
 # darwin's version segment tracks the macos-universal job's actual runner OS

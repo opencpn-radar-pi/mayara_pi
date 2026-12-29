@@ -80,8 +80,13 @@ if (WIN32)
   # that goes with it
   set(CPACK_NSIS_DISPLAY_NAME "OpenCPN ${PACKAGE_NAME}")
 
+  if (CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(_win_suffix "win64")
+  else ()
+    set(_win_suffix "win32")
+  endif ()
   set(CPACK_PACKAGE_FILE_NAME
-      "${PACKAGE_FILE_NAME}_${CPACK_PACKAGE_VERSION}-${OCPN_MIN_VERSION}_win32"
+      "${PACKAGE_FILE_NAME}_${CPACK_PACKAGE_VERSION}-${OCPN_MIN_VERSION}_${_win_suffix}"
   )
   message(STATUS "${CMLOC}CPACK_PACKAGE_VERSION ${CPACK_PACKAGE_VERSION}")
 

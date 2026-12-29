@@ -1,6 +1,9 @@
 ::
 :: Build the msvc artifacts
 ::
+:: PLATFORM=x64 builds the 64-bit (msvc-64) plugin against wxWidgets 3.4;
+:: anything else builds the 32-bit one against wxWidgets 3.2, as before.
+::
 
 set "SCRIPTDIR=%~dp0"
 set "GIT_HOME=C:\Program Files\Git"
@@ -15,7 +18,16 @@ echo SCRIPTDIR: %SCRIPTDIR%
 dir %SCRIPTDIR%
 dir %SCRIPTDIR%..
 dir %SCRIPTDIR%..\msvc
-call %SCRIPTDIR%..\msvc\win_deps.bat %wx_vers%
+if /I "%PLATFORM%" == "x64" (
+  call %SCRIPTDIR%..\msvc\win_deps_x64.bat || exit /b 1
+  set "PATH=%SCRIPTDIR%..\cache\gettext\bin;%PATH%"
+  set "CMAKE_PLATFORM=x64"
+  set "VCVARS=vcvars64.bat"
+) else (
+  call %SCRIPTDIR%..\msvc\win_deps.bat %wx_vers%
+  set "CMAKE_PLATFORM=Win32"
+  set "VCVARS=vcvars32.bat"
+)
 path %SCRIPTDIR%.local\bin;%PATH%;"C:\Program Files\CMake\bin"
 call "%SCRIPTDIR%..\cache\wx-config.bat"
 set PATH=%EXTRA_PATH%;%PATH%
@@ -27,7 +39,7 @@ echo USING OCPN_TARGET_TUPLE: %TARGET_TUPLE%
 nmake /?  >nul 2>&1
 if errorlevel 1 (
   set "VS_HOME=C:\Program Files\Microsoft Visual Studio\2022"
-  call "%VS_HOME%\Community\VC\Auxiliary\Build\vcvars32.bat"
+  call "%VS_HOME%\Community\VC\Auxiliary\Build\%VCVARS%"
 )
 
 git submodule update --init opencpn-libs
@@ -58,8 +70,8 @@ cmake -T v141_xp -G "Visual Studio 16 2019" ^
     -DwxWidgets_ROOT_DIR=%wxWidgets_ROOT_DIR% ^
     ..
 ) else (
-cmake -A Win32 -G "Visual Studio 17 2022" ^
-    -DCMAKE_GENERATOR_PLATFORM=Win32 ^
+cmake -A %CMAKE_PLATFORM% -G "Visual Studio 17 2022" ^
+    -DCMAKE_GENERATOR_PLATFORM=%CMAKE_PLATFORM% ^
     -DCMAKE_BUILD_TYPE=%CONFIGURATION% ^
     -DwxWidgets_LIB_DIR=%wxWidgets_LIB_DIR% ^
     -DwxWidgets_ROOT_DIR=%wxWidgets_ROOT_DIR% ^

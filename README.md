@@ -81,7 +81,8 @@ this way; Option B gives you those.
 
 | Platform | Package name contains |
 |---|---|
-| Windows | `msvc-x86-wx32` |
+| Windows, 32-bit OpenCPN | `msvc-x86-wx32` |
+| Windows, 64-bit OpenCPN | `msvc-64-x86_64` |
 | macOS (Intel and Apple Silicon) | `darwin-wx32-arm64-x86_64` |
 | Debian 12 / 13 | `debian-<arch>-12-bookworm` / `debian-<arch>-13-trixie` |
 | Ubuntu 22.04 / 24.04 | `debian-<arch>-22.04-jammy` / `debian-<arch>-24.04-noble` |
