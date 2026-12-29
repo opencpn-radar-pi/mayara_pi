@@ -470,14 +470,20 @@ jobs:
   # Catalog" -- pointed at CatalogChannel=custom, CatalogCustomURL=<ours> --
   # sees a new build the moment this job finishes, not whenever the separate,
   # hand-submitted metadata PR against OpenCPN/plugins happens to get
-  # reviewed. always() so one failed platform (which generate-catalog.sh
-  # already tolerates, skipping just that target) does not skip this too.
+  # reviewed. On main (alpha), always() so one failed platform (which
+  # generate-catalog.sh already tolerates, skipping just that target) does
+  # not skip this too. A release tag (beta, prod) waits for every build to
+  # succeed instead: a cancelled macOS job (no runner free) would otherwise
+  # ship a release catalog without the Mac build. Re-run the failed jobs and
+  # this runs with them.
   publish-catalog:
     needs: [macos-universal, windows-msvc, windows-msvc-x64, linux, flatpak, android]
     # env is not readable from a job-level if (only github/needs/vars/inputs
     # are) -- the CLOUDSMITH_API_KEY check lives on the "Generate catalog"
     # step instead.
-    if: always() && github.event_name != 'pull_request'
+    if: >-
+      github.event_name != 'pull_request' &&
+      (success() || (always() && github.ref_type != 'tag'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
