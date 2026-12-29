@@ -3000,6 +3000,10 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
     logbtn->Enable(local && have_log);
     server->Enable(!local);
     shint->Enable(!local);
+    // The page first: when the notebook keeps its size (another page is the
+    // taller one), dlg.Layout() never reaches the page's own sizer, and the
+    // Download button just shown would stay where it was laid out hidden.
+    spage->Layout();
     dlg.Layout();
     dlg.Fit();
   };
@@ -3149,6 +3153,14 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
     wxString extra = extra_args->GetValue();
     extra.Trim().Trim(false);
     o.extra_args = std::string(extra.utf8_str());
+    // "Run it here" with nothing installed yet: fetch it now rather than
+    // save a choice that cannot start until the dialog is opened again.
+    if (r_local->GetValue() && !m_server->Installed() &&
+        MayaraServer::PlatformSupported()) {
+      wxString error;
+      if (!m_server->DownloadAndInstall(parent, &error) && !error.IsEmpty())
+        wxMessageBox(error, _("Mayara"), wxOK | wxICON_WARNING, parent);
+    }
     // Disable first: SetOptions() restarts the server (with the new options)
     // when it is currently enabled, and switching to network mode in the
     // same click should stop it, not launch it once more on the way out.
