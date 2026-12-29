@@ -3113,22 +3113,24 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
     SaveConfig();
   }
 
+  // A rebuild destroys the radar windows, and this dialog's parent may be one
+  // of them: rebuild only once nothing below touches the dialog any more.
+  bool rebuild_windows = false;
   const int chosen = spin->GetValue();
   if (chosen != m_windows_count) {
     m_windows_count = chosen;
     SaveConfig();
     // Re-lay-out the radars across the new number of windows, keeping the
     // current show/hide intent.
-    if (!m_windows.empty() || m_windows_visible) RebuildWindows();
+    rebuild_windows = true;
   }
 
   if (cb_top->GetValue() != m_ppi_stay_on_top) {
     m_ppi_stay_on_top = cb_top->GetValue();
     SaveConfig();
     // A frame's style bits are fixed at creation, so this needs a rebuild
-    // like windows_count above -- not CallAfter, already outside the
-    // control's own event handler here.
-    if (!m_windows.empty() || m_windows_visible) RebuildWindows();
+    // like windows_count above.
+    rebuild_windows = true;
   }
 
   if (const int new_pt = cb_font->GetValue() ? fspin->GetValue() : 0;
@@ -3170,8 +3172,11 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
           wxYield();
         }
       }
+      // The wait let other events run, another Settings dialog among them,
+      // which may have installed it meanwhile.
       wxString error;
-      if (!m_server->DownloadAndInstall(parent, &error) && !error.IsEmpty())
+      if (!m_server->Installed() &&
+          !m_server->DownloadAndInstall(parent, &error) && !error.IsEmpty())
         wxMessageBox(error, _("Mayara"), wxOK | wxICON_WARNING, parent);
     }
     // Disable first: SetOptions() restarts the server (with the new options)
@@ -3205,6 +3210,9 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
     // Empty clears the override (back to discovery); a value wins immediately.
     if (m_client) m_client->SetServerUrl(url);
   }
+
+  if (rebuild_windows && (!m_windows.empty() || m_windows_visible))
+    RebuildWindows();
 
   // Act on all of the above. The discovery thread exits once it has connected,
   // so without this the new choice sat in the config doing nothing until the
