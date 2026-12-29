@@ -18,6 +18,17 @@ if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
     # deb822 format (Ubuntu 24.04+, e.g. the bare GitHub runner for noble).
     sudo sed -i '/^Types: deb$/a Architectures: amd64' \
         /etc/apt/sources.list.d/ubuntu.sources
+    # The runner points at GitHub's Azure mirror, which can lag the real
+    # archive by hours. ports.ubuntu.com does not lag, and a Multi-Arch: same
+    # library must be the exact same version for amd64 and armhf -- so after
+    # a security update (sqlite3 3.45.1-1ubuntu2.15, 2026-12-29) the armhf
+    # copy is not installable until Azure catches up. Use the primary
+    # archive, published in step with ports. The runner names its mirror
+    # through a mirror list (URIs: mirror+file:/etc/apt/apt-mirrors.txt),
+    # or on older images directly.
+    sudo sed -i -E 's#mirror\+file:/etc/apt/apt-mirrors\.txt|http://azure\.archive\.ubuntu\.com/ubuntu/?#http://archive.ubuntu.com/ubuntu/#g' \
+        /etc/apt/sources.list.d/ubuntu.sources
+    grep '^URIs:' /etc/apt/sources.list.d/ubuntu.sources
     cat <<EOF | sudo tee /etc/apt/sources.list.d/armhf.sources > /dev/null
 Types: deb
 URIs: http://ports.ubuntu.com/ubuntu-ports

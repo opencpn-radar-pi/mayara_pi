@@ -18,6 +18,7 @@
 #if wxCHECK_VERSION(3, 1, 6)
 #include <wx/bmpbndl.h>
 #endif
+#include <wx/busyinfo.h>
 #include <wx/clrpicker.h>
 #include <wx/dcmemory.h>
 #include <wx/display.h>
@@ -2423,6 +2424,16 @@ void mayara_pi::ShowNoRadarNotice(const std::string& server_url,
 void mayara_pi::ShowPreferencesDialog(wxWindow* parent) { ShowSettings(parent); }
 
 void mayara_pi::ShowSettings(wxWindow* parent) {
+  // Once the dialog closes, waiting for the release check or a download lets
+  // events run; a second Settings opened meanwhile could rebuild the radar
+  // windows, the parent of this one among them, while it is still in use.
+  if (m_in_settings) return;
+  m_in_settings = true;
+  struct Leave {
+    bool& flag;
+    ~Leave() { flag = false; }
+  } leave{m_in_settings};
+
   const int radar_count = m_client ? m_client->RadarCount() : 0;
   const std::string help_url = m_client ? m_client->HelpUrl() : "";
   // With N radars you can spread them across 1..N windows; the per-window count
@@ -3000,6 +3011,10 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
     logbtn->Enable(local && have_log);
     server->Enable(!local);
     shint->Enable(!local);
+    // The page first: when the notebook keeps its size (another page is the
+    // taller one), dlg.Layout() never reaches the page's own sizer, and the
+    // Download button just shown would stay where it was laid out hidden.
+    spage->Layout();
     dlg.Layout();
     dlg.Fit();
   };
@@ -3108,22 +3123,24 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
     SaveConfig();
   }
 
+  // A rebuild destroys the radar windows, and this dialog's parent may be one
+  // of them: rebuild only once nothing below touches the dialog any more.
+  bool rebuild_windows = false;
   const int chosen = spin->GetValue();
   if (chosen != m_windows_count) {
     m_windows_count = chosen;
     SaveConfig();
     // Re-lay-out the radars across the new number of windows, keeping the
     // current show/hide intent.
-    if (!m_windows.empty() || m_windows_visible) RebuildWindows();
+    rebuild_windows = true;
   }
 
   if (cb_top->GetValue() != m_ppi_stay_on_top) {
     m_ppi_stay_on_top = cb_top->GetValue();
     SaveConfig();
     // A frame's style bits are fixed at creation, so this needs a rebuild
-    // like windows_count above -- not CallAfter, already outside the
-    // control's own event handler here.
-    if (!m_windows.empty() || m_windows_visible) RebuildWindows();
+    // like windows_count above.
+    rebuild_windows = true;
   }
 
   if (const int new_pt = cb_font->GetValue() ? fspin->GetValue() : 0;
@@ -3149,6 +3166,29 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
     wxString extra = extra_args->GetValue();
     extra.Trim().Trim(false);
     o.extra_args = std::string(extra.utf8_str());
+    // "Run it here" with nothing installed yet: fetch it now rather than
+    // save a choice that cannot start until the dialog is opened again.
+    if (r_local->GetValue() && !m_server->Installed() &&
+        MayaraServer::PlatformSupported()) {
+      // The new options first: DownloadAndInstall() starts the server, and
+      // it should start once, with them, not be restarted by SetOptions().
+      m_server->SetOptions(o);
+      // Pressed just after OpenCPN started, the release check may still be
+      // under way; it ends within its watchdog either way.
+      if (m_server->State() == MayaraServer::CheckState::kChecking) {
+        wxBusyInfo busy(_("Looking for a mayara-server download..."), parent);
+        while (m_server->State() == MayaraServer::CheckState::kChecking) {
+          wxMilliSleep(50);
+          wxYield();
+        }
+      }
+      // The wait let other events run, another Settings dialog among them,
+      // which may have installed it meanwhile.
+      wxString error;
+      if (!m_server->Installed() &&
+          !m_server->DownloadAndInstall(parent, &error) && !error.IsEmpty())
+        wxMessageBox(error, _("Mayara"), wxOK | wxICON_WARNING, parent);
+    }
     // Disable first: SetOptions() restarts the server (with the new options)
     // when it is currently enabled, and switching to network mode in the
     // same click should stop it, not launch it once more on the way out.
@@ -3180,6 +3220,9 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
     // Empty clears the override (back to discovery); a value wins immediately.
     if (m_client) m_client->SetServerUrl(url);
   }
+
+  if (rebuild_windows && (!m_windows.empty() || m_windows_visible))
+    RebuildWindows();
 
   // Act on all of the above. The discovery thread exits once it has connected,
   // so without this the new choice sat in the config doing nothing until the

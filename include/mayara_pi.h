@@ -113,6 +113,7 @@ class mayara_pi : public opencpn_plugin_121 {
   // display fill that display (splitting it if several share it).
   void SyncRadarFullScreen(bool on);
   void ShowSettings(wxWindow* parent);
+  bool m_in_settings = false;  // ShowSettings() is running
   // Renders the CHANGELOG.md shipped in data/ (see PluginInstall.cmake) to a
   // local HTML page and opens it in the default browser. Message-boxes on
   // `parent` if there is nothing to show or nowhere writable to put it.
