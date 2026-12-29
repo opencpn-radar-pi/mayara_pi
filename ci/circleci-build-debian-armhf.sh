@@ -23,9 +23,12 @@ if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
     # library must be the exact same version for amd64 and armhf -- so after
     # a security update (sqlite3 3.45.1-1ubuntu2.15, 2026-12-29) the armhf
     # copy is not installable until Azure catches up. Use the primary
-    # archive, published in step with ports.
-    sudo sed -i 's#http://azure\.archive\.ubuntu\.com/#http://archive.ubuntu.com/#g' \
+    # archive, published in step with ports. The runner names its mirror
+    # through a mirror list (URIs: mirror+file:/etc/apt/apt-mirrors.txt),
+    # or on older images directly.
+    sudo sed -i -E 's#mirror\+file:/etc/apt/apt-mirrors\.txt|http://azure\.archive\.ubuntu\.com/ubuntu/?#http://archive.ubuntu.com/ubuntu/#g' \
         /etc/apt/sources.list.d/ubuntu.sources
+    grep '^URIs:' /etc/apt/sources.list.d/ubuntu.sources
     cat <<EOF | sudo tee /etc/apt/sources.list.d/armhf.sources > /dev/null
 Types: deb
 URIs: http://ports.ubuntu.com/ubuntu-ports
