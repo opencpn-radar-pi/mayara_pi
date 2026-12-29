@@ -69,7 +69,14 @@ void MayaraClient::Stop() {
     for (auto& r : m_radars)
       if (r->spoke_ws) r->spoke_ws->stop();
   }
-  if (m_control_ws) m_control_ws->stop();
+  // Out from under the lock before stopping: stop() waits for the socket's
+  // own thread, which must not be blocked on that lock meanwhile.
+  std::unique_ptr<ix::WebSocket> control;
+  {
+    std::lock_guard<std::mutex> lock(m_control_mutex);
+    control = std::move(m_control_ws);
+  }
+  if (control) control->stop();
   if (m_thread.joinable()) m_thread.join();
   if (m_auth_thread.joinable()) m_auth_thread.join();
   if (m_targets_thread.joinable()) m_targets_thread.join();
@@ -80,7 +87,7 @@ void MayaraClient::Stop() {
              std::back_inserter(m_retired_radars));
     m_radars.clear();
   }
-  m_control_ws.reset();
+  control.reset();
   // The server never resends a guard zone's current state to a newly
   // subscribing client -- notifications.* only carries live transitions --
   // so a stale entry here cannot be reconciled on reconnect, only replayed
@@ -1064,13 +1071,14 @@ void MayaraClient::PollTargets() {
 void MayaraClient::ConnectControlStream() {
   const std::string ctrl_url =
       WsBase(m_base_url) + "/signalk/v1/stream?subscribe=none";
-  m_control_ws = std::make_unique<ix::WebSocket>();
-  m_control_ws->setUrl(ctrl_url);
+  auto ws = std::make_unique<ix::WebSocket>();
+  ix::WebSocket* socket = ws.get();
+  socket->setUrl(ctrl_url);
 
-  m_control_ws->setOnMessageCallback([this](
-                                         const ix::WebSocketMessagePtr& msg) {
+  socket->setOnMessageCallback([this, socket](
+                                   const ix::WebSocketMessagePtr& msg) {
     if (msg->type == ix::WebSocketMessageType::Open) {
-      m_control_ws->send(
+      socket->send(
           "{\"subscribe\":["
           "{\"path\":\"radars.*.controls.*\",\"period\":1000},"
           "{\"path\":\"radars.*.targets.*\",\"policy\":\"instant\"},"
@@ -1180,7 +1188,19 @@ void MayaraClient::ConnectControlStream() {
       JsonError("control stream", e.what());
     }
   });
-  m_control_ws->start();
+  socket->start();
+  std::unique_ptr<ix::WebSocket> old;  // stopped by its destructor, unlocked
+  std::lock_guard<std::mutex> lock(m_control_mutex);
+  old = std::move(m_control_ws);
+  m_control_ws = std::move(ws);
+}
+
+bool MayaraClient::SendDelta(const std::string& delta) {
+  std::lock_guard<std::mutex> lock(m_control_mutex);
+  if (!m_control_ws ||
+      m_control_ws->getReadyState() != ix::ReadyState::Open)
+    return false;
+  return m_control_ws->send(delta).success;
 }
 
 void MayaraClient::SetControl(const std::string& control_id,

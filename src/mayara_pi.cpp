@@ -2276,6 +2276,48 @@ void mayara_pi::MaybeOfferServerUpdate() {
 }
 #endif
 
+#if MAYARA_LOCAL_SERVER
+// OpenCPN calls SetPositionFixEx once a second whether or not it has a fix, so
+// this is the clock for both own ship and AIS. Only to a server of our own:
+// one on the network has its own sources, and sending there would make this
+// OpenCPN a navigation source for every chart plotter on board.
+void mayara_pi::ForwardNavToServer(const PlugIn_Position_Fix_Ex& pfix) {
+  const bool on = m_client && m_server && m_server->Running() &&
+                  m_client->ConnectedUrl() == MayaraServer::LocalUrl() &&
+                  mayara::ServerTakesParentNav(m_client->ServerVersion());
+  if (on != m_nav_fwd_on) {
+    m_nav_fwd_on = on;
+    Log(1, on ? "passing OpenCPN's navigation and AIS on to the local server"
+              : "not passing OpenCPN's navigation on");
+    // A server we start talking to again has to be told everything afresh.
+    m_own_ship_fwd = mayara::OwnShipForwarder();
+    m_ais_fwd = mayara::AisForwarder();
+  }
+  if (!on) return;
+
+  const mayara::OwnShipFix fix{pfix.Lat, pfix.Lon, pfix.Cog,
+                               pfix.Sog, pfix.Var, pfix.Hdt,
+                               static_cast<int64_t>(pfix.FixTime)};
+  // With "Send heading to OpenCPN" on, OpenCPN's heading is the radar's own.
+  const std::string own = m_own_ship_fwd.Delta(fix, !m_feed_heading);
+  if (!own.empty()) m_client->SendDelta(own);
+
+  std::vector<mayara::AisReport> reports;
+  if (ArrayOfPlugIn_AIS_Targets* arr = GetAISTargetArray()) {
+    for (size_t i = 0; i < arr->GetCount(); ++i) {
+      PlugIn_AIS_Target* t = arr->Item(i);
+      if (!t) continue;
+      reports.push_back({t->MMSI, t->Class, t->Lat, t->Lon, t->COG, t->SOG,
+                         t->HDG, std::string(t->ShipName)});
+      delete t;  // core allocates fresh copies per call
+    }
+    delete arr;
+  }
+  for (const std::string& d : m_ais_fwd.Deltas(reports, DiagNowMs()))
+    m_client->SendDelta(d);
+}
+#endif
+
 // Shown when no radar is found (first boot or after ~10 s): explain the search,
 // let the user point us at a Signal K (:3000) or Mayara (:6502) server, and --
 // when github.com is reachable and publishes a binary for this platform --
@@ -4144,6 +4186,7 @@ void mayara_pi::DrawZonesOverlay(int index, PlugIn_ViewPort* vp) {
 void mayara_pi::SetPositionFixEx(PlugIn_Position_Fix_Ex& pfix) {
 #if MAYARA_LOCAL_SERVER
   m_ocpn_started = true;
+  ForwardNavToServer(pfix);
 #endif
   m_ownship_lat = pfix.Lat;
   m_ownship_lon = pfix.Lon;
