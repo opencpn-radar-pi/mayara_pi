@@ -114,6 +114,17 @@ elseif (MINGW)
   else ()
     set(PKG_TARGET_VERSION 10)
   endif ()
+elseif (MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+  # 64-bit OpenCPN accepts exactly the target "msvc-64": the plugin
+  # manager matches it as a plain string, with no wx version in it, although
+  # the build links wxWidgets 3.4.
+  set(PKG_TARGET "msvc-64")
+  unset(PKG_TARGET_WX_VER)
+  if (CMAKE_SYSTEM_VERSION)
+    set(PKG_TARGET_VERSION ${CMAKE_SYSTEM_VERSION})
+  else ()
+    set(PKG_TARGET_VERSION 10)
+  endif ()
 elseif (MSVC)
   set(PKG_TARGET "msvc")
   message(STATUS "${CMLOC}WX_VER: $ENV{WX_VER}")

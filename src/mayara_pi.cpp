@@ -159,7 +159,7 @@ wxString InlineMarkdown(const wxString& raw) {
 }
 
 wxString ChangelogMarkdownToHtml(const wxString& markdown) {
-  std::vector<wxString> raw_lines;
+  WxStringVector raw_lines;
   {
     wxStringTokenizer lines(markdown, "\n", wxTOKEN_RET_EMPTY_ALL);
     while (lines.HasMoreTokens()) {

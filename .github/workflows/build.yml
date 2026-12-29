@@ -195,6 +195,56 @@ jobs:
             build/*.tar.gz
           if-no-files-found: warn
 
+  # 64-bit Windows OpenCPN. A separate job rather than a matrix
+  # entry, so the required "windows-msvc" check keeps its name.
+  windows-msvc-x64:
+    runs-on: windows-2022
+    env:
+      OCPN_TARGET: MSVC
+      PLATFORM: x64
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: recursive, fetch-depth: 0 }
+      - name: Ensure wget
+        # Same flaky-choco workaround as windows-msvc; the build script
+        # downloads its NSIS installer and buildwin files with wget.
+        shell: pwsh
+        run: |
+          $ok = $false
+          for ($i = 1; $i -le 5; $i++) {
+            if (Get-Command wget -ErrorAction SilentlyContinue) { $ok = $true; break }
+            choco install -y --no-progress wget
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+            $delay = 10 * $i
+            Write-Host "choco install wget failed (attempt $i/5), retrying in ${delay}s..."
+            Start-Sleep -Seconds $delay
+          }
+          if (-not $ok) { throw "could not install wget after 5 attempts" }
+      - name: Build
+        shell: cmd
+        run: ci\circleci-build-msvc.bat
+      - name: Publish to Cloudsmith
+        if: env.CLOUDSMITH_API_KEY != '' && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -e
+          python -m venv "$HOME/cs-venv"
+          "$HOME/cs-venv/Scripts/pip" install --quiet cloudsmith-cli
+          export PATH="$HOME/cs-venv/Scripts:$PATH"
+          cloudsmith --version
+          bash ci/cloudsmith-upload.sh
+      - name: Make the artifact importable
+        shell: bash
+        run: bash scripts/add-artifact-metadata.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mayara_pi-windows-msvc-x64
+          path: |
+            build/*.exe
+            !build/nsis-*-setup.exe
+            build/*.tar.gz
+          if-no-files-found: warn
+
   # --------------------------------------------------------- Debian/Ubuntu --
   # One job per distro (each links against that distro's wx/libs). x86_64 runs
   # on the standard runner; arm64 uses GitHub's native arm runner.
@@ -423,7 +473,7 @@ jobs:
   # reviewed. always() so one failed platform (which generate-catalog.sh
   # already tolerates, skipping just that target) does not skip this too.
   publish-catalog:
-    needs: [macos-universal, windows-msvc, linux, flatpak, android]
+    needs: [macos-universal, windows-msvc, windows-msvc-x64, linux, flatpak, android]
     # env is not readable from a job-level if (only github/needs/vars/inputs
     # are) -- the CLOUDSMITH_API_KEY check lives on the "Generate catalog"
     # step instead.

@@ -209,6 +209,7 @@ set(HDRS
     include/GlOverlay.h
     include/WxCompat.h
     include/PopupCompat.h
+    include/WxStringVector.h
 )
 
 if(PLUGIN_USE_SVG)

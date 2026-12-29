@@ -4,6 +4,7 @@
 #include "ThemedControls.h"
 #include "PopupCompat.h"
 #include "WxCompat.h"
+#include "WxStringVector.h"
 
 #include <algorithm>
 #include <functional>
@@ -35,7 +36,7 @@ wxColour Blend(const wxColour& a, const wxColour& b, double t) {
 class ThemedChoicePopup : public TransientPopup {
  public:
   ThemedChoicePopup(wxWindow* parent, const MayaraTheme& theme,
-                    std::vector<wxString> items, int selection,
+                    WxStringVector items, int selection,
                     std::function<void(int)> on_pick)
       : TransientPopup(parent, wxBORDER_NONE),
         m_theme(theme),
@@ -295,7 +296,7 @@ class ThemedChoicePopup : public TransientPopup {
   }
 
   MayaraTheme m_theme;
-  std::vector<wxString> m_items;
+  WxStringVector m_items;
   int m_selection;
   int m_hover = -1;
   wxTimer m_watch_timer;
@@ -590,7 +591,7 @@ void ThemedChoice::OpenPopup() {
     ClosePopup();
     return;
   }
-  std::vector<wxString> labels;
+  WxStringVector labels;
   labels.reserve(m_items.size());
   for (const Item& it : m_items) labels.push_back(it.label);
   auto* popup = new ThemedChoicePopup(
