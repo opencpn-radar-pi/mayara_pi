@@ -376,6 +376,17 @@ Android 14 emulator: wxQt there fills very large circles even with a
 transparent brush (range rings are drawn as polylines), and its fonts are
 sized in pixels, so font sizes go through `PointSizeOf`/`SetPointSizeOf`. Its `wxPopupWindow` is an empty stub, so the dropdowns and the angle slider use `TransientPopup`, a plain child window there; and window colours never reach the Qt widgets, so `SyncQtPalette` copies them. Checked against the lab's Raymarine Quantum Q24D on mayara-server 3.19.0, with Rijkswaterstaat's Waddenzee inland ENC: the overlay lines up with the Harlingen breakwater. OpenCPN for Android hardly repaints a chart that isn't moving, so the plugin now asks for a chart repaint whenever new spokes have come in. OpenCPN for Android gives every touch inside its window to the chart, so a docked pane can't be used there; the Android build always uses the floating window and hides the Docked switch, and the Full screen switch too: the floating window already fills OpenCPN's screen there.
 
+64-bit OpenCPN for Windows (5.15 and later; 5.14 is 32-bit) gets its own
+build, target `msvc-64`, linked against the official wxWidgets 3.4.0 x64
+binaries as OpenCPN's core is. Those DLLs export their `std::vector<wxString>`
+without the newer MSVC STL's `_Unchecked_begin`/`_Unchecked_end`, so a plain
+vector of `wxString` does not link: the plugin uses `WxStringVector`, which
+has an allocator of its own and so is compiled into the plugin. The 32-bit
+`msvc-x86-wx32` build carries on unchanged for 5.14. Tested in OpenCPN
+5.15.0+319 x64 on Windows 11 on ARM (x64 emulation, VMware): the plugin
+loads, the chart overlay draws with shaders, and the local mayara-server
+(always the x86_64 build) downloads and starts.
+
 ## Radars that skip angles
 
 A Furuno DRS4D-NXT reports 8192 angles but sends about 880 spokes a revolution,
