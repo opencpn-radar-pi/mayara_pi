@@ -1086,6 +1086,7 @@ void MayaraClient::ConnectControlStream() {
   socket->setOnMessageCallback([this, socket](
                                    const ix::WebSocketMessagePtr& msg) {
     if (msg->type == ix::WebSocketMessageType::Open) {
+      ++m_control_openings;
       socket->send(
           "{\"subscribe\":["
           "{\"path\":\"radars.*.controls.*\",\"period\":1000},"

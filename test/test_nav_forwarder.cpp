@@ -114,6 +114,15 @@ TEST_CASE("NavForwarder: a withdrawal that could not be sent is offered again") 
   CHECK(v.at("navigation.position").is_null());
 }
 
+TEST_CASE("NavForwarder: a fix that could not be sent still counts as had") {
+  OwnShipForwarder f;
+  Sent(f, Fix(), true, 0);
+  CHECK_FALSE(f.Delta(Fix(), true, 2000).empty());  // not sent: no Commit()
+  const int64_t gone = 2000 + OwnShipForwarder::kWithdrawAfterMs;
+  CHECK(Sent(f, NoFix(), true, gone - 1).empty());
+  CHECK(Values(Sent(f, NoFix(), true, gone)).at("navigation.position").is_null());
+}
+
 TEST_CASE("NavForwarder: the radar's own heading is not sent back") {
   OwnShipForwarder f;
   CHECK(Values(f.Delta(Fix(), false, 0)).count("navigation.headingTrue") == 0);

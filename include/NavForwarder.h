@@ -50,12 +50,11 @@ class OwnShipForwarder {
   void Commit() { m_sent = m_next; }
 
  private:
-  struct Sent {
-    bool value = false;  // last sent a value, not a null
-    int64_t had_ms = 0;  // when OpenCPN last had one
-  };
-  std::map<std::string, Sent> m_sent;  // by path
-  std::map<std::string, Sent> m_next;  // m_sent once the last Delta() is sent
+  // By path: whether a value (not a null) was the last thing sent...
+  std::map<std::string, bool> m_sent;
+  std::map<std::string, bool> m_next;  // m_sent once the last Delta() is sent
+  // ...and when OpenCPN last had one, sent or not.
+  std::map<std::string, int64_t> m_had_ms;
 };
 
 // One AIS target as OpenCPN reports it, in its own units.

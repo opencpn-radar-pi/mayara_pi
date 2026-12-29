@@ -55,13 +55,14 @@ std::string OwnShipForwarder::Delta(const OwnShipFix& fix, bool with_heading,
   // A value while there is one, a single null once it has been gone a while,
   // then quiet.
   auto put = [&](const char* path, bool have, json value) {
-    Sent& sent = m_next[path];
+    bool& sent_value = m_next[path];
     if (have) {
       values.push_back({{"path", path}, {"value", std::move(value)}});
-      sent = {true, now_ms};
-    } else if (sent.value && now_ms - sent.had_ms >= kWithdrawAfterMs) {
+      sent_value = true;
+      m_had_ms[path] = now_ms;
+    } else if (sent_value && now_ms - m_had_ms[path] >= kWithdrawAfterMs) {
       values.push_back({{"path", path}, {"value", nullptr}});
-      sent.value = false;
+      sent_value = false;
     }
   };
   const bool have_pos = fix.fix_time != 0 && !std::isnan(fix.lat) &&

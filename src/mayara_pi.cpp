@@ -2293,20 +2293,26 @@ void mayara_pi::ForwardNavToServer(const PlugIn_Position_Fix_Ex& pfix) {
     m_own_ship_fwd = mayara::OwnShipForwarder();
     m_ais_fwd = mayara::AisForwarder();
   }
-  // While the stream reconnects (by itself) nothing is sent and nothing
-  // forgotten. The server may have restarted meanwhile, so it is told about
-  // every vessel again; own ship is sent every second anyway.
-  const bool open = on && m_client->ControlOpen();
-  if (open && !m_nav_stream_open) m_ais_fwd = mayara::AisForwarder();
-  m_nav_stream_open = open;
-  if (!open) return;
+  if (!on) return;
 
   const mayara::OwnShipFix fix{pfix.Lat, pfix.Lon, pfix.Cog,
                                pfix.Sog, pfix.Var, pfix.Hdt,
                                static_cast<int64_t>(pfix.FixTime)};
   // With "Send heading to OpenCPN" on, OpenCPN's heading is the radar's own.
   const int64_t now_ms = DiagNowMs();
+  // Built even while the stream is closed, so the forwarder knows when
+  // OpenCPN last had each value.
   const std::string own = m_own_ship_fwd.Delta(fix, !m_feed_heading, now_ms);
+  // While the stream reconnects (by itself) nothing is sent and nothing
+  // forgotten. The server may have restarted meanwhile, so after every
+  // reconnect it is told about every vessel again; own ship is sent every
+  // second anyway.
+  if (!m_client->ControlOpen()) return;
+  const unsigned openings = m_client->ControlOpenings();
+  if (openings != m_nav_stream_openings) {
+    m_nav_stream_openings = openings;
+    m_ais_fwd = mayara::AisForwarder();
+  }
   if (own.empty() || m_client->SendDelta(own)) m_own_ship_fwd.Commit();
 
   std::vector<mayara::AisReport> reports;
