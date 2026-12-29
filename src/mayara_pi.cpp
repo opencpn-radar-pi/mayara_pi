@@ -2424,6 +2424,16 @@ void mayara_pi::ShowNoRadarNotice(const std::string& server_url,
 void mayara_pi::ShowPreferencesDialog(wxWindow* parent) { ShowSettings(parent); }
 
 void mayara_pi::ShowSettings(wxWindow* parent) {
+  // Once the dialog closes, waiting for the release check or a download lets
+  // events run; a second Settings opened meanwhile could rebuild the radar
+  // windows, the parent of this one among them, while it is still in use.
+  if (m_in_settings) return;
+  m_in_settings = true;
+  struct Leave {
+    bool& flag;
+    ~Leave() { flag = false; }
+  } leave{m_in_settings};
+
   const int radar_count = m_client ? m_client->RadarCount() : 0;
   const std::string help_url = m_client ? m_client->HelpUrl() : "";
   // With N radars you can spread them across 1..N windows; the per-window count
