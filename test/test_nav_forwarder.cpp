@@ -8,6 +8,7 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -33,6 +34,22 @@ std::map<std::string, json> Values(const std::string& delta) {
   const json parsed = json::parse(delta);
   for (const auto& v : parsed["updates"][0]["values"])
     out[v["path"].get<std::string>()] = v["value"];
+  return out;
+}
+
+// A delta the server accepted.
+std::string Sent(OwnShipForwarder& f, const OwnShipFix& fix, bool with_heading,
+                 int64_t now_ms) {
+  std::string d = f.Delta(fix, with_heading, now_ms);
+  f.Commit();
+  return d;
+}
+
+std::vector<std::string> Sent(AisForwarder& f,
+                              const std::vector<AisReport>& reports,
+                              int64_t now_ms) {
+  auto out = f.Deltas(reports, now_ms);
+  f.Commit();
   return out;
 }
 
@@ -69,22 +86,32 @@ TEST_CASE("NavForwarder: without a GNSS fix the last position is not sent") {
 TEST_CASE("NavForwarder: a lost fix is withdrawn once, then nothing") {
   const int64_t later = OwnShipForwarder::kWithdrawAfterMs;
   OwnShipForwarder f;
-  f.Delta(Fix(), true, 0);
+  Sent(f, Fix(), true, 0);
   auto v = Values(f.Delta(NoFix(), true, later));
-  CHECK(v["navigation.position"].is_null());
-  CHECK(v["navigation.headingTrue"].is_null());
-  CHECK(v["navigation.speedOverGround"].is_null());
+  CHECK(v.at("navigation.position").is_null());
+  CHECK(v.at("navigation.headingTrue").is_null());
+  CHECK(v.at("navigation.speedOverGround").is_null());
+  f.Commit();
   CHECK(f.Delta(NoFix(), true, later + 1000).empty());
 }
 
 TEST_CASE("NavForwarder: a fix that wobbles for a moment is not withdrawn") {
   OwnShipForwarder f;
-  f.Delta(Fix(), true, 0);
-  CHECK(f.Delta(NoFix(), true, 1000).empty());
-  CHECK(f.Delta(NoFix(), true, 2000).empty());
-  CHECK(Values(f.Delta(Fix(), true, 2500)).count("navigation.position") == 1);
+  Sent(f, Fix(), true, 0);
+  CHECK(Sent(f, NoFix(), true, 1000).empty());
+  CHECK(Sent(f, NoFix(), true, 2000).empty());
+  CHECK(Values(Sent(f, Fix(), true, 2500)).count("navigation.position") == 1);
   CHECK(f.Delta(NoFix(), true, 2500 + OwnShipForwarder::kWithdrawAfterMs - 1)
             .empty());
+}
+
+TEST_CASE("NavForwarder: a withdrawal that could not be sent is offered again") {
+  const int64_t later = OwnShipForwarder::kWithdrawAfterMs;
+  OwnShipForwarder f;
+  Sent(f, Fix(), true, 0);
+  CHECK_FALSE(f.Delta(NoFix(), true, later).empty());  // not sent: no Commit()
+  auto v = Values(f.Delta(NoFix(), true, later + 1000));
+  CHECK(v.at("navigation.position").is_null());
 }
 
 TEST_CASE("NavForwarder: the radar's own heading is not sent back") {
@@ -92,10 +119,10 @@ TEST_CASE("NavForwarder: the radar's own heading is not sent back") {
   CHECK(Values(f.Delta(Fix(), false, 0)).count("navigation.headingTrue") == 0);
 
   OwnShipForwarder g;
-  g.Delta(Fix(), true, 0);
+  Sent(g, Fix(), true, 0);
   CHECK(Values(g.Delta(Fix(), false, OwnShipForwarder::kWithdrawAfterMs))
-            ["navigation.headingTrue"]
-                .is_null());
+            .at("navigation.headingTrue")
+            .is_null());
 }
 
 TEST_CASE("NavForwarder: an AIS vessel goes out under its own context") {
@@ -130,8 +157,8 @@ TEST_CASE("NavForwarder: radar targets are not passed on as AIS") {
 
 TEST_CASE("NavForwarder: an unchanged vessel is resent only to keep it alive") {
   AisForwarder f;
-  f.Deltas({Ship(244123456)}, 0);
-  CHECK(f.Deltas({Ship(244123456)}, 1000).empty());
+  Sent(f, {Ship(244123456)}, 0);
+  CHECK(Sent(f, {Ship(244123456)}, 1000).empty());
   CHECK(f.Deltas({Ship(244123456)}, AisForwarder::kResendMs).size() == 1);
 
   AisReport moved = Ship(244123456);
@@ -141,9 +168,15 @@ TEST_CASE("NavForwarder: an unchanged vessel is resent only to keep it alive") {
 
 TEST_CASE("NavForwarder: a vessel that comes back is sent at once") {
   AisForwarder f;
-  f.Deltas({Ship(244123456)}, 0);
-  f.Deltas({}, 1000);
+  Sent(f, {Ship(244123456)}, 0);
+  Sent(f, {}, 1000);
   CHECK(f.Deltas({Ship(244123456)}, 2000).size() == 1);
+}
+
+TEST_CASE("NavForwarder: AIS that could not be sent is offered again") {
+  AisForwarder f;
+  CHECK(f.Deltas({Ship(244123456)}, 0).size() == 1);  // not sent: no Commit()
+  CHECK(f.Deltas({Ship(244123456)}, 1000).size() == 1);
 }
 
 TEST_CASE("NavForwarder: only a server that takes navigation is sent any") {

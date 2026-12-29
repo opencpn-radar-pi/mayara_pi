@@ -51,10 +51,11 @@ bool SameReport(const AisReport& a, const AisReport& b) {
 std::string OwnShipForwarder::Delta(const OwnShipFix& fix, bool with_heading,
                                     int64_t now_ms) {
   json values = json::array();
+  m_next = m_sent;
   // A value while there is one, a single null once it has been gone a while,
   // then quiet.
   auto put = [&](const char* path, bool have, json value) {
-    Sent& sent = m_sent[path];
+    Sent& sent = m_next[path];
     if (have) {
       values.push_back({{"path", path}, {"value", std::move(value)}});
       sent = {true, now_ms};
@@ -123,7 +124,7 @@ std::vector<std::string> AisForwarder::Deltas(
     out.push_back(delta.dump());
     listed[r.mmsi] = Sent{r, now_ms};
   }
-  m_sent = std::move(listed);
+  m_next = std::move(listed);
   return out;
 }
 

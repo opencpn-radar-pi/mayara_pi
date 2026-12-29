@@ -151,6 +151,7 @@ class mayara_pi : public opencpn_plugin_121 {
   mayara::OwnShipForwarder m_own_ship_fwd;
   mayara::AisForwarder m_ais_fwd;
   bool m_nav_fwd_on = false;  // last ForwardNavToServer() sent, for the log
+  bool m_nav_stream_open = false;  // the server's stream was open last time
 #endif
   void LoadConfig();
   void SaveConfig();

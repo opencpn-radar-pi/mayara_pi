@@ -168,8 +168,9 @@ fixed server-side once the two endpoints were compared.
 - **OpenCPN's navigation → the local mayara-server** — done, needs
   mayara-server 3.21 or later. radar_pi reads OpenCPN's position, heading and
   AIS itself; mayara-server normally finds its own. When the plugin runs the
-  server here, it now passes OpenCPN's own-ship fix and AIS targets on as
-  Signal K deltas, once a second, and the server uses them only while it has
+  server here, it now passes OpenCPN's own-ship fix on as Signal K deltas once
+  a second, and its AIS targets when new or changed (and every 30 s, to keep
+  them alive); the server uses them only while it has
   no Signal K or NMEA source of its own -- so a GPS or AIS receiver on a USB
   port is enough. Not OpenCPN's heading while "Send heading to OpenCPN" is on
   (that is the radar's own), and never ARPA targets (ours among them).

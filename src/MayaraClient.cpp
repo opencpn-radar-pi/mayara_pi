@@ -80,6 +80,14 @@ void MayaraClient::Stop() {
   if (m_thread.joinable()) m_thread.join();
   if (m_auth_thread.joinable()) m_auth_thread.join();
   if (m_targets_thread.joinable()) m_targets_thread.join();
+  // The worker may have published a new control socket while we waited.
+  std::unique_ptr<ix::WebSocket> late;
+  {
+    std::lock_guard<std::mutex> lock(m_control_mutex);
+    late = std::move(m_control_ws);
+  }
+  if (late) late->stop();
+  late.reset();
   {
     std::lock_guard<std::mutex> lock(m_radars_mutex);
     // Retire rather than destroy: see m_retired_radars.
@@ -1193,6 +1201,12 @@ void MayaraClient::ConnectControlStream() {
   std::lock_guard<std::mutex> lock(m_control_mutex);
   old = std::move(m_control_ws);
   m_control_ws = std::move(ws);
+}
+
+bool MayaraClient::ControlOpen() {
+  std::lock_guard<std::mutex> lock(m_control_mutex);
+  return m_control_ws &&
+         m_control_ws->getReadyState() == ix::ReadyState::Open;
 }
 
 bool MayaraClient::SendDelta(const std::string& delta) {

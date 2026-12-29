@@ -44,7 +44,10 @@ class OwnShipForwarder {
   // The delta to send for this fix, or "" when there is nothing to say.
   // Without with_heading the heading is left out, and withdrawn if sent before:
   // OpenCPN's heading is then the radar's own, which this plugin feeds it.
+  // Nothing counts as sent until Commit(): a delta that could not be sent is
+  // offered again, withdrawals included.
   std::string Delta(const OwnShipFix& fix, bool with_heading, int64_t now_ms);
+  void Commit() { m_sent = m_next; }
 
  private:
   struct Sent {
@@ -52,6 +55,7 @@ class OwnShipForwarder {
     int64_t had_ms = 0;  // when OpenCPN last had one
   };
   std::map<std::string, Sent> m_sent;  // by path
+  std::map<std::string, Sent> m_next;  // m_sent once the last Delta() is sent
 };
 
 // One AIS target as OpenCPN reports it, in its own units.
@@ -79,8 +83,10 @@ class AisForwarder {
  public:
   static constexpr int64_t kResendMs = 30000;
 
+  // As OwnShipForwarder::Delta(): nothing counts as sent until Commit().
   std::vector<std::string> Deltas(const std::vector<AisReport>& reports,
                                   int64_t now_ms);
+  void Commit() { m_sent = m_next; }
 
  private:
   struct Sent {
@@ -88,6 +94,7 @@ class AisForwarder {
     int64_t at_ms;
   };
   std::map<int, Sent> m_sent;
+  std::map<int, Sent> m_next;
 };
 
 // Whether a mayara-server of this version ("3.21.0", "v3.21.0") takes

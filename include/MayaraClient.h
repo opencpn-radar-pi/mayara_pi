@@ -146,6 +146,8 @@ class MayaraClient {
   // Send a Signal K delta on the control stream; false when it is not open.
   // Used to pass OpenCPN's navigation on to a mayara-server we run ourselves.
   bool SendDelta(const std::string& delta);
+  // Whether the control stream is open; it reconnects by itself when not.
+  bool ControlOpen();
 
   // Active-radar accessors (the one shown/controlled in the UI).
   RadarState* State();
