@@ -46,7 +46,7 @@ TEST_SUITE("NavForwarder") {
 
 TEST_CASE("NavForwarder: a fix goes out as Signal K, in SI units") {
   OwnShipForwarder f;
-  const std::string d = f.Delta(Fix(), true);
+  const std::string d = f.Delta(Fix(), true, 0);
   CHECK(json::parse(d)["context"] == "vessels.self");
   auto v = Values(d);
   CHECK(v["navigation.position"]["latitude"] == 53.17);
@@ -63,26 +63,39 @@ TEST_CASE("NavForwarder: a fix goes out as Signal K, in SI units") {
 
 TEST_CASE("NavForwarder: without a GNSS fix the last position is not sent") {
   OwnShipForwarder f;
-  CHECK(f.Delta(NoFix(), true).empty());
+  CHECK(f.Delta(NoFix(), true, 0).empty());
 }
 
 TEST_CASE("NavForwarder: a lost fix is withdrawn once, then nothing") {
+  const int64_t later = OwnShipForwarder::kWithdrawAfterMs;
   OwnShipForwarder f;
-  f.Delta(Fix(), true);
-  auto v = Values(f.Delta(NoFix(), true));
+  f.Delta(Fix(), true, 0);
+  auto v = Values(f.Delta(NoFix(), true, later));
   CHECK(v["navigation.position"].is_null());
   CHECK(v["navigation.headingTrue"].is_null());
   CHECK(v["navigation.speedOverGround"].is_null());
-  CHECK(f.Delta(NoFix(), true).empty());
+  CHECK(f.Delta(NoFix(), true, later + 1000).empty());
+}
+
+TEST_CASE("NavForwarder: a fix that wobbles for a moment is not withdrawn") {
+  OwnShipForwarder f;
+  f.Delta(Fix(), true, 0);
+  CHECK(f.Delta(NoFix(), true, 1000).empty());
+  CHECK(f.Delta(NoFix(), true, 2000).empty());
+  CHECK(Values(f.Delta(Fix(), true, 2500)).count("navigation.position") == 1);
+  CHECK(f.Delta(NoFix(), true, 2500 + OwnShipForwarder::kWithdrawAfterMs - 1)
+            .empty());
 }
 
 TEST_CASE("NavForwarder: the radar's own heading is not sent back") {
   OwnShipForwarder f;
-  CHECK(Values(f.Delta(Fix(), false)).count("navigation.headingTrue") == 0);
+  CHECK(Values(f.Delta(Fix(), false, 0)).count("navigation.headingTrue") == 0);
 
   OwnShipForwarder g;
-  g.Delta(Fix(), true);
-  CHECK(Values(g.Delta(Fix(), false))["navigation.headingTrue"].is_null());
+  g.Delta(Fix(), true, 0);
+  CHECK(Values(g.Delta(Fix(), false, OwnShipForwarder::kWithdrawAfterMs))
+            ["navigation.headingTrue"]
+                .is_null());
 }
 
 TEST_CASE("NavForwarder: an AIS vessel goes out under its own context") {

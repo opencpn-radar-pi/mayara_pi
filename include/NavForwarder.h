@@ -31,18 +31,27 @@ struct OwnShipFix {
   int64_t fix_time;
 };
 
-// Builds the own-ship deltas. A value goes out while OpenCPN has it; when it
-// loses it, one null says so and then nothing more: a server running its own
-// emulator would otherwise have that boat's position cleared every second.
+// Builds the own-ship deltas. A value goes out while OpenCPN has it; once it
+// has been gone kWithdrawAfterMs, one null says so and then nothing more: a
+// server running its own emulator would otherwise have that boat's position
+// cleared every second. The wait rides out OpenCPN's fix wobbling for a few
+// seconds while a connection comes (back) up; a real loss takes OpenCPN's own
+// watchdog some ten seconds to declare anyway.
 class OwnShipForwarder {
  public:
+  static constexpr int64_t kWithdrawAfterMs = 3000;
+
   // The delta to send for this fix, or "" when there is nothing to say.
   // Without with_heading the heading is left out, and withdrawn if sent before:
   // OpenCPN's heading is then the radar's own, which this plugin feeds it.
-  std::string Delta(const OwnShipFix& fix, bool with_heading);
+  std::string Delta(const OwnShipFix& fix, bool with_heading, int64_t now_ms);
 
  private:
-  std::map<std::string, bool> m_sent;  // path -> last sent a value (not null)
+  struct Sent {
+    bool value = false;  // last sent a value, not a null
+    int64_t had_ms = 0;  // when OpenCPN last had one
+  };
+  std::map<std::string, Sent> m_sent;  // by path
 };
 
 // One AIS target as OpenCPN reports it, in its own units.

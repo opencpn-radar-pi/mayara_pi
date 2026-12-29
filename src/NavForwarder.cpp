@@ -48,16 +48,19 @@ bool SameReport(const AisReport& a, const AisReport& b) {
 
 }  // namespace
 
-std::string OwnShipForwarder::Delta(const OwnShipFix& fix, bool with_heading) {
+std::string OwnShipForwarder::Delta(const OwnShipFix& fix, bool with_heading,
+                                    int64_t now_ms) {
   json values = json::array();
-  // A value while there is one, a single null when it goes away, then quiet.
+  // A value while there is one, a single null once it has been gone a while,
+  // then quiet.
   auto put = [&](const char* path, bool have, json value) {
+    Sent& sent = m_sent[path];
     if (have) {
       values.push_back({{"path", path}, {"value", std::move(value)}});
-      m_sent[path] = true;
-    } else if (m_sent[path]) {
+      sent = {true, now_ms};
+    } else if (sent.value && now_ms - sent.had_ms >= kWithdrawAfterMs) {
       values.push_back({{"path", path}, {"value", nullptr}});
-      m_sent[path] = false;
+      sent.value = false;
     }
   };
   const bool have_pos = fix.fix_time != 0 && !std::isnan(fix.lat) &&

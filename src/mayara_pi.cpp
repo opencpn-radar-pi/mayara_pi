@@ -2299,7 +2299,8 @@ void mayara_pi::ForwardNavToServer(const PlugIn_Position_Fix_Ex& pfix) {
                                pfix.Sog, pfix.Var, pfix.Hdt,
                                static_cast<int64_t>(pfix.FixTime)};
   // With "Send heading to OpenCPN" on, OpenCPN's heading is the radar's own.
-  const std::string own = m_own_ship_fwd.Delta(fix, !m_feed_heading);
+  const int64_t now_ms = DiagNowMs();
+  const std::string own = m_own_ship_fwd.Delta(fix, !m_feed_heading, now_ms);
   if (!own.empty()) m_client->SendDelta(own);
 
   std::vector<mayara::AisReport> reports;
@@ -2313,7 +2314,7 @@ void mayara_pi::ForwardNavToServer(const PlugIn_Position_Fix_Ex& pfix) {
     }
     delete arr;
   }
-  for (const std::string& d : m_ais_fwd.Deltas(reports, DiagNowMs()))
+  for (const std::string& d : m_ais_fwd.Deltas(reports, now_ms))
     m_client->SendDelta(d);
 }
 #endif
