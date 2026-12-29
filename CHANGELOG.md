@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **rendering:** follow the server's spoke processing method (#152) ([PR #152](https://github.com/opencpn-radar-pi/mayara_pi/pull/152))
 - **controls:** show and edit every angle in degrees, with a touch slider (#154) ([PR #154](https://github.com/opencpn-radar-pi/mayara_pi/pull/154))
 - **android:** leave the local mayara-server out of the Android build (#156) ([PR #156](https://github.com/opencpn-radar-pi/mayara_pi/pull/156))
+- **windows:** build a 64-bit plugin for 64-bit OpenCPN (#173) ([PR #173](https://github.com/opencpn-radar-pi/mayara_pi/pull/173))
 
 ### Changed
 
