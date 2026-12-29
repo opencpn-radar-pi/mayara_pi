@@ -58,11 +58,9 @@ targets=(
   "android-armhf-16-android-armhf"
   "debian-arm64-12-bookworm"
   "debian-arm64-13-trixie"
-  "debian-armhf-22.04-jammy"
   "debian-armhf-24.04-noble"
   "debian-x86_64-12-bookworm"
   "debian-x86_64-13-trixie"
-  "debian-x86_64-22.04-jammy"
   "debian-x86_64-24.04-noble"
   "flatpak-aarch64-25.08-flatpak"
   "flatpak-aarch64-26.08-flatpak"
@@ -70,6 +68,9 @@ targets=(
   "flatpak-x86_64-26.08-flatpak"
   "msvc-x86-wx32-10.0.20348-MSVC"
   "msvc-64-x86_64-10.0.20348-MSVC"
+  "ubuntu-arm64-22.04-jammy"
+  "ubuntu-armhf-22.04-jammy"
+  "ubuntu-x86_64-22.04-jammy"
 )
 
 # darwin's version segment tracks the macos-universal job's actual runner OS
@@ -108,6 +109,11 @@ retry_interval=10
     # ("android-arm64-16--metadata"), although the file name has it.
     case "$t" in
       android-*) name="mayara_pi-${pkg_version}-${t%-android-*}--metadata" ;;
+      # The jammy (ubuntu-wx32) package name has the wx version after the
+      # arch ("ubuntu-x86_64-wx32-22.04-jammy-metadata"); its file does not.
+      ubuntu-*-22.04-jammy)
+        arch="${t#ubuntu-}"; arch="${arch%-22.04-jammy}"
+        name="mayara_pi-${pkg_version}-ubuntu-${arch}-wx32-22.04-jammy-metadata" ;;
       *)         name="mayara_pi-${pkg_version}-${t}-metadata" ;;
     esac
     url="https://dl.cloudsmith.io/public/${repo}/raw/names/${name}/versions/${version}/mayara_pi-${pkg_version}-${t}.xml"

@@ -85,7 +85,7 @@ this way; Option B gives you those.
 | Windows, 64-bit OpenCPN | `msvc-64-x86_64` |
 | macOS (Intel and Apple Silicon) | `darwin-wx32-arm64-x86_64` |
 | Debian 12 / 13 | `debian-<arch>-12-bookworm` / `debian-<arch>-13-trixie` |
-| Ubuntu 22.04 / 24.04 | `debian-<arch>-22.04-jammy` / `debian-<arch>-24.04-noble` |
+| Ubuntu 22.04 / 24.04 | `ubuntu-<arch>-wx32-22.04-jammy` / `debian-<arch>-24.04-noble` |
 | Flatpak | `x86_64_flatpak` / `aarch64_flatpak` |
 | Android | `android-arm64` / `android-armhf`, matching the OpenCPN app |
 
