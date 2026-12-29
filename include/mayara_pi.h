@@ -23,6 +23,7 @@
 #include "NavState.h"
 #include "RadarPalette.h"
 #include "RadarDisplayPanel.h"  // PpiPrefs, ZoneEdit
+#include "WxStringVector.h"
 
 // Whether the plugin can download, update and run a mayara-server of its own.
 // Not on Android: there is no server build for it, and an app may not start
@@ -339,7 +340,7 @@ class mayara_pi : public opencpn_plugin_121 {
   // Range Auto, keyed by radar id. Persisted.
   std::map<std::string, bool> m_range_auto;
   std::vector<wxRect> m_geom_cache;  // last live snapshot of window geometry
-  std::vector<wxString> m_persp_cache;  // last live snapshot of AUI pane info
+  WxStringVector m_persp_cache;  // last live snapshot of AUI pane info
   // Last live snapshot of each window's own shown/hidden state, indexed like
   // m_windows -- independent of m_geom_cache/m_persp_cache (docked or not) so
   // one window closed by itself stays closed on the next launch instead of
