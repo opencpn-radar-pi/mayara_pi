@@ -68,6 +68,7 @@ targets=(
   "flatpak-x86_64-26.08-flatpak"
   "msvc-x86-wx32-10.0.20348-MSVC"
   "msvc-64-x86_64-10.0.20348-MSVC"
+  "ubuntu-arm64-22.04-jammy"
   "ubuntu-armhf-22.04-jammy"
   "ubuntu-x86_64-22.04-jammy"
 )

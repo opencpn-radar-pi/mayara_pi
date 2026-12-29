@@ -261,13 +261,14 @@ jobs:
           - { name: ubuntu-noble-armhf,     runs-on: ubuntu-24.04,     container: '',                script: ci/circleci-build-debian-armhf.sh, target: noble, env: debian }
           # jammy (22.04) needs wx >= 3.2.2, which isn't in its own repos
           # (only 3.2.1) -- the opencpn PPA carries the same 3.2.2 build
-          # noble ships, for amd64/arm64/armhf alike, so both jammy jobs pull
+          # noble ships, for amd64/arm64/armhf alike, so the jammy jobs pull
           # from it (wx_ppa: true) instead of skipping jammy as covered by
           # noble.
           # env: ubuntu, not debian: OpenCPN built for 22.04 reports itself as
           # ubuntu-wx32-<arch> 22.04, and only takes that target (or
           # debian-wx32 11), not debian-<arch> 22.04 (#168).
           - { name: ubuntu-jammy,           runs-on: ubuntu-latest,    container: 'ubuntu:22.04',   script: ci/circleci-build-debian.sh, target: jammy,    env: ubuntu, wx_ppa: 'true' }
+          - { name: ubuntu-jammy-arm64,     runs-on: ubuntu-24.04-arm, container: 'ubuntu:22.04',   script: ci/circleci-build-debian.sh, target: jammy,    env: ubuntu, wx_ppa: 'true' }
           - { name: ubuntu-jammy-armhf,     runs-on: ubuntu-latest,    container: 'ubuntu:22.04',   script: ci/circleci-build-debian-armhf.sh, target: jammy, env: ubuntu, wx_ppa: 'true' }
           - { name: fedora,                 runs-on: ubuntu-latest,    container: 'fedora:41',       script: ci/circleci-build-fedora.sh, target: fedora,   env: fedora }
     name: ${{ matrix.name }}
