@@ -18,6 +18,11 @@ echo SCRIPTDIR: %SCRIPTDIR%
 dir %SCRIPTDIR%
 dir %SCRIPTDIR%..
 dir %SCRIPTDIR%..\msvc
+:: The VS 2019 branch further down builds Win32 only (v141_xp toolset).
+if /I "%PLATFORM%" == "x64" if "%MSVC_VERSION%" == "2019" (
+  echo PLATFORM=x64 needs Visual Studio 2022, not MSVC_VERSION=2019
+  exit /b 1
+)
 if /I "%PLATFORM%" == "x64" (
   call %SCRIPTDIR%..\msvc\win_deps_x64.bat || exit /b 1
   set "PATH=%SCRIPTDIR%..\cache\gettext\bin;%PATH%"
