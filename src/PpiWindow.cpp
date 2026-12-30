@@ -265,6 +265,9 @@ MayaraPpiWindow::MayaraPpiWindow(wxWindow* parent, MayaraClient* client,
     controls->SetRadarIndex(p->RadarIndex());
     if (m_radars.size() > 1) SoloPicture(p);
     PositionControls(p);
+    // The arrow keys work on the first slider straight away. Once the click
+    // that opened the controls is over, as it may still move the focus.
+    controls->CallAfter([controls]() { controls->FocusFirstSlider(); });
   };
   for (RadarDisplayPanel* p : m_radars) {
     p->SetMenuCallback([open, p]() { open(p); });
@@ -279,6 +282,7 @@ MayaraPpiWindow::MayaraPpiWindow(wxWindow* parent, MayaraClient* client,
       controls->SetRadarIndex(p->RadarIndex());
       controls->SetSingleControl(id);
       PositionControlsTopRight();
+      controls->CallAfter([controls]() { controls->FocusFirstSlider(); });
     });
     // Clicking a picture re-homes the open controls next to it.
     p->SetFocusCallback([this, controls, p]() {
@@ -612,7 +616,14 @@ void MayaraPpiWindow::PositionControls(RadarDisplayPanel* focused,
 }
 
 void MayaraPpiWindow::HideControls() {
+  // A hidden slider that kept the keyboard would go on changing its control
+  // unseen: the keys go back to the picture instead.
+  bool had_keys = false;
+  for (wxWindow* w = wxWindow::FindFocus(); w && m_controls; w = w->GetParent())
+    if (w == m_controls) had_keys = true;
   if (m_controls) m_controls->Hide();
+  if (had_keys)
+    if (RadarDisplayPanel* p = FocusedPanel()) p->TakeKeys();
   for (RadarDisplayPanel* p : m_radars) p->SetObscuredRight(0);
   if (m_solo) ArrangePictures();
   if (m_grew) {  // undo any widening the menu caused
@@ -819,7 +830,12 @@ void MayaraPpiWindow::SetPrefsHandlers(std::function<PpiPrefs()> get,
 void MayaraPpiWindow::WireZoneEditing() {
   auto get = [this]() { return m_zone_edit; };
   auto set = [this](const ZoneEdit& z, bool commit) {
+    // An edit that starts gives its picture the keys, for the arrow keys to
+    // move the zone
+    const bool started = z.active && !m_zone_edit.active;
     m_zone_edit = z;
+    if (started)
+      if (RadarDisplayPanel* p = PanelFor(z.radar_index)) p->TakeKeys();
     if (commit && z.active && m_client) {
       char buf[256];
       std::snprintf(buf, sizeof(buf),
@@ -834,7 +850,11 @@ void MayaraPpiWindow::WireZoneEditing() {
     // move the numbers with it, not a beat later.
     if (m_controls) m_controls->SyncNow();
   };
-  for (RadarDisplayPanel* p : m_radars) p->SetZoneEditHandlers(get, set);
+  for (RadarDisplayPanel* p : m_radars) {
+    p->SetZoneEditHandlers(get, set);
+    p->SetZoneSaveCallback(
+        [this]() { return m_controls && m_controls->SaveZoneEdit(); });
+  }
   if (m_controls) m_controls->SetZoneEditHandlers(get, set);
 
   // VRM/EBL markers belong to the picture showing them, so the panel reads and

@@ -262,6 +262,14 @@ class ControlsBody : public wxScrolledWindow {
     m_bearing_ref = std::move(p);
   }
   void SyncNow() { ApplyValues(); }
+  // Enter or Escape on a slider closes the controls
+  void SetCloseCallback(std::function<void()> cb) { m_close = std::move(cb); }
+  // Gives the keyboard to the first slider that can take it, so the arrow
+  // keys work as soon as the controls open. False if there is none.
+  bool FocusFirstSlider();
+  // Saves the guard zone being edited, as its Save button does. False when
+  // no zone of this radar is being edited here.
+  bool SaveZoneEdit();
   void SetZoneEditHandlers(
       std::function<ZoneEdit()> get,
       std::function<void(const ZoneEdit&, bool commit)> set) {
@@ -374,6 +382,9 @@ class ControlsBody : public wxScrolledWindow {
   std::function<BearingRef()> m_bearing_ref;
   std::function<ZoneEdit()> m_zone_get;
   std::function<void(const ZoneEdit&, bool)> m_zone_set;
+  std::function<void()> m_close;
+  // The Save of each guard zone, by control id
+  std::map<std::string, std::function<void()>> m_zone_save;
   std::function<PpiPrefs()> m_get_prefs;
   std::function<void(const PpiPrefs&)> m_set_prefs;
 
@@ -704,6 +715,7 @@ void ControlsBody::Rebuild() {
       delete child;
   }
   m_updaters.clear();
+  m_zone_save.clear();
   m_rebuilding = false;
 
   // Before any child is built below: native children (wxStaticText, etc.)
@@ -1359,8 +1371,10 @@ void ControlsBody::AddNumber(wxSizer* outer, const ControlDef& def) {
   // of order. A second after the last notch the model is the base again.
   // Toggling Auto drops a spin's unsent target, which would otherwise follow
   // the Auto request as a manual write and turn Auto straight back off.
+  //
+  // The arrow keys on a slider go the same way, in steps of a hundredth.
   std::function<void()> cancel_wheel = [] {};
-  if (slider && !m_single_id.empty()) {
+  if (slider) {
     struct WheelState {
       int spun = 0;
       bool adj = false;
@@ -1377,23 +1391,17 @@ void ControlsBody::AddNumber(wxSizer* outer, const ControlDef& def) {
       ws->send.Stop();
       ws->last = {};
     };
-    auto wheel = [this, id, def, mn, mx, stepv, ws](wxMouseEvent& e) {
-      if (e.GetWheelAxis() != wxMOUSE_WHEEL_VERTICAL || !controls()) {
-        e.Skip();
-        return;
-      }
-      const int delta = e.GetWheelDelta() > 0 ? e.GetWheelDelta() : 120;
-      ws->spun += e.GetWheelRotation();
-      const int notches = ws->spun / delta;
-      if (notches == 0) return;
-      ws->spun -= notches * delta;
+    // Moves the value `notches` times `1/per_range` of its range, in whole
+    // schema steps, counting on from a spin still under way.
+    auto spin = [this, id, def, mn, mx, stepv, ws](int notches,
+                                                    double per_range) {
       ControlValue v = controls()->Value(id);
       const bool adj = def.hasAutoAdjustable && v.auto_;
       if (v.auto_ && !adj) return;  // the slider is disabled in auto, too
       const double lo = adj ? def.autoAdjustMin : mn;
       const double hi = adj ? def.autoAdjustMax : mx;
       const double per =
-          stepv * std::max(1L, std::lround((hi - lo) / stepv / 50.0));
+          stepv * std::max(1L, std::lround((hi - lo) / stepv / per_range));
       const auto now = std::chrono::steady_clock::now();
       if (adj != ws->adj || now - ws->last > std::chrono::seconds(1))
         ws->target = adj ? v.autoValue : v.value;
@@ -1402,9 +1410,64 @@ void ControlsBody::AddNumber(wxSizer* outer, const ControlDef& def) {
       ws->last = now;
       ws->send.StartOnce(100);
     };
-    for (wxWindow* w :
-         std::initializer_list<wxWindow*>{slider, valtext, minus, plus})
-      if (w) w->Bind(wxEVT_MOUSEWHEEL, wheel);
+    if (!m_single_id.empty()) {
+      auto wheel = [this, ws, spin](wxMouseEvent& e) {
+        if (e.GetWheelAxis() != wxMOUSE_WHEEL_VERTICAL || !controls()) {
+          e.Skip();
+          return;
+        }
+        const int delta = e.GetWheelDelta() > 0 ? e.GetWheelDelta() : 120;
+        ws->spun += e.GetWheelRotation();
+        const int notches = ws->spun / delta;
+        if (notches == 0) return;
+        ws->spun -= notches * delta;
+        spin(notches, 50.0);
+      };
+      for (wxWindow* w :
+           std::initializer_list<wxWindow*>{slider, valtext, minus, plus})
+        if (w) w->Bind(wxEVT_MOUSEWHEEL, wheel);
+    }
+
+    // Escape puts back the value the slider had when it got the keyboard.
+    // Every step was sent to the radar, so that value is sent again.
+    struct Before {
+      bool adj = false;
+      double value = 0;
+      bool stepped = false;  // the keys moved it, and a write may be on its way
+    };
+    auto before = std::make_shared<Before>();
+    slider->Bind(wxEVT_SET_FOCUS, [this, id, def, before](wxFocusEvent& e) {
+      if (controls()) {
+        const ControlValue v = controls()->Value(id);
+        before->adj = def.hasAutoAdjustable && v.auto_;
+        before->value = before->adj ? v.autoValue : v.value;
+      }
+      before->stepped = false;
+      e.Skip();
+    });
+    slider->SetKeyHandlers(
+        [this, spin, before](int steps) {
+          if (!controls()) return;
+          before->stepped = true;
+          spin(steps, 100.0);
+        },
+        [this]() {
+          if (m_close) m_close();
+        },
+        [this, id, def, before, ws, send_value]() {
+          ws->send.Stop();
+          ws->last = {};
+          if (controls()) {
+            const ControlValue v = controls()->Value(id);
+            const bool adj = def.hasAutoAdjustable && v.auto_;
+            if (adj == before->adj &&
+                (before->stepped ||
+                 (adj ? v.autoValue : v.value) != before->value))
+              send_value(before->value);
+            before->stepped = false;
+          }
+          if (m_close) m_close();
+        });
   }
 
   if (entry) {
@@ -2033,6 +2096,7 @@ void ControlsBody::AddZone(wxSizer* outer, const ControlDef& def) {
     if (m_zone_set) m_zone_set(ZoneEdit(), /*commit=*/false);  // edit is over
   };
   save->Bind(wxEVT_BUTTON, [commit](wxCommandEvent&) { commit(); });
+  m_zone_save[id] = commit;
 
   // Every keystroke, and every move of an angle's slider, feeds the shared
   // edit, so the handles on the picture follow the numbers. Nothing reaches
@@ -2107,6 +2171,32 @@ void ControlsBody::AddPlaceholder(wxSizer* outer, const ControlDef& def) {
 // ControlsPanel.h for why the split exists.
 // ---------------------------------------------------------------------------
 
+bool ControlsBody::FocusFirstSlider() {
+  for (wxWindow* w : GetChildren()) {
+    auto* slider = dynamic_cast<ThemedSlider*>(w);
+    if (slider && slider->IsShownOnScreen() && slider->IsEnabled()) {
+      slider->SetFocus();
+      return true;
+    }
+  }
+  return false;
+}
+
+bool ControlsBody::SaveZoneEdit() {
+  const ZoneEdit z = m_zone_get ? m_zone_get() : ZoneEdit();
+  if (!z.active || z.radar_index != m_index) return false;
+  auto it = m_zone_save.find(z.id);
+  if (it == m_zone_save.end()) return false;
+  // A copy: saving ends the edit, which may rebuild the controls
+  const std::function<void()> save = it->second;
+  save();
+  return true;
+}
+
+bool ControlsPanel::FocusFirstSlider() { return m_body->FocusFirstSlider(); }
+
+bool ControlsPanel::SaveZoneEdit() { return m_body->SaveZoneEdit(); }
+
 ControlsPanel::ControlsPanel(wxWindow* parent, MayaraClient* client,
                              int radar_index, const wxString& title)
     : wxWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize,
@@ -2115,6 +2205,9 @@ ControlsPanel::ControlsPanel(wxWindow* parent, MayaraClient* client,
   SetBackgroundStyle(wxBG_STYLE_PAINT);
 
   m_body = new ControlsBody(this, client, radar_index);
+  m_body->SetCloseCallback([this]() {
+    if (m_on_close) m_on_close();
+  });
 
   auto* outer = new wxBoxSizer(wxVERTICAL);
   outer->Add(MakeCloseRow(title.empty() ? _("Controls") : title), 0, wxEXPAND);

@@ -199,6 +199,14 @@ class RadarDisplayPanel : public wxPanel {
 
   // Share the live guard-zone edit. `set` is called with commit=false while a
   // handle is being dragged (preview only) and commit=true on release.
+  // Saves the guard zone being edited, for Enter on the picture; false when
+  // nothing was saved.
+  void SetZoneSaveCallback(std::function<bool()> cb) {
+    m_zone_save = std::move(cb);
+  }
+  // Gives the picture the keys, as a click on it does: for when the
+  // controls close or a guard zone edit starts.
+  void TakeKeys();
   void SetZoneEditHandlers(
       std::function<ZoneEdit()> get,
       std::function<void(const ZoneEdit&, bool commit)> set) {
@@ -249,6 +257,12 @@ class RadarDisplayPanel : public wxPanel {
   void KeyMove(double dx, double dy);  // the cursor, or the marker adjusted
   void KeyPan(double dx, double dy);   // Shift + arrows
   void NudgeMarker(const PpiGeometry& g, double dx, double dy);
+  // The guard zone being edited in this picture, if any
+  bool EditedZone(ZoneEdit& z) const;
+  // Moves the corner of the edited zone the arrow keys have: the start
+  // corner is the start side at the inner edge, the end corner the end side
+  // at the outer edge.
+  void NudgeZone(ZoneEdit z, double dx, double dy);
   void KeySelect();      // Enter, Space
   void KeyDrop();        // Delete, Backspace
   void KeyNextMarker();  // M
@@ -383,6 +397,11 @@ class RadarDisplayPanel : public wxPanel {
   wxString m_note;
   int64_t m_note_until_us = 0;
   bool m_show_help = false;
+  // Corner of the edited zone the arrow keys move: 0 none yet, 1 start,
+  // 2 end; for the zone m_zone_corner_id.
+  int m_zone_corner = 0;
+  std::string m_zone_corner_id;
+  std::function<bool()> m_zone_save;
 
   // Live guard-zone edit, shared with the controls panel.
   std::function<ZoneEdit()> m_zone_get;

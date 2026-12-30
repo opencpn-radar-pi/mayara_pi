@@ -1435,8 +1435,12 @@ raster::Ops RadarDisplayPanel::ShapeLayer(const PpiGeometry& g,
   wxPoint pts[4];
   if (edit.active && edit.radar_index == m_index &&
       ZoneHandlePoints(g, geo, edit, pts)) {
+    // Handles 0 and 2 make the start corner, 1 and 3 the end corner
+    const bool keyed = m_zone_corner_id == edit.id;
     for (int i = 0; i < 4; ++i) {
-      const int a = (i == m_zone_drag) ? 230 : 128;
+      const bool key_corner =
+          keyed && m_zone_corner == (i % 2 == 0 ? 1 : 2);
+      const int a = (i == m_zone_drag || key_corner) ? 230 : 128;
       ops.push_back(raster::Disc(pts[i].x, pts[i].y, 9, ToRgba(*wxWHITE, a)));
       ops.push_back(raster::Ring(pts[i].x, pts[i].y, 9, 2,
                                  ToRgba(wxColour(100, 100, 100), 204)));
@@ -1941,14 +1945,22 @@ void RadarDisplayPanel::OnKeyDown(wxKeyEvent& e) {
   }
   switch (code) {
     case WXK_RETURN:
-    case WXK_NUMPAD_ENTER:
+    case WXK_NUMPAD_ENTER: {
+      ZoneEdit z;
+      if (EditedZone(z)) {
+        if (m_zone_save) m_zone_save();
+        return;
+      }
       KeySelect();
       return;
+    }
     case WXK_DELETE:
     case WXK_NUMPAD_DELETE:
-    case WXK_BACK:
-      KeyDrop();
+    case WXK_BACK: {
+      ZoneEdit z;
+      if (!EditedZone(z)) KeyDrop();
       return;
+    }
     case WXK_ESCAPE:
       if (!KeyEscape()) e.Skip();
       return;
@@ -1979,9 +1991,17 @@ void RadarDisplayPanel::OnChar(wxKeyEvent& e) {
     return;
   }
   switch (e.GetUnicodeKey()) {
-    case ' ':
+    case ' ': {
+      // While a zone is edited: the other corner
+      ZoneEdit z;
+      if (EditedZone(z)) {
+        m_zone_corner = m_zone_corner == 1 ? 2 : 1;
+        Refresh(false);
+        return;
+      }
       KeySelect();
       return;
+    }
     // = is the key with the + on many keyboards
     case '+':
     case '=':
@@ -2080,6 +2100,11 @@ bool RadarDisplayPanel::KeyCursorAt(const PpiGeometry& g, double& x,
 }
 
 void RadarDisplayPanel::KeyMove(double dx, double dy) {
+  ZoneEdit z;
+  if (EditedZone(z)) {
+    NudgeZone(z, dx, dy);
+    return;
+  }
   const PpiGeometry g = Geometry();
   if (!g.valid) return;
   if (m_ebl_arm > 0) {
@@ -2190,6 +2215,46 @@ uint64_t RadarDisplayPanel::TargetAtKeyCursor(const PpiGeometry& g) {
   return nearest;
 }
 
+void RadarDisplayPanel::TakeKeys() {
+  m_has_keys = true;
+  m_zone_corner = 0;
+  SetFocus();
+}
+
+bool RadarDisplayPanel::EditedZone(ZoneEdit& z) const {
+  if (!m_zone_get) return false;
+  z = m_zone_get();
+  return z.active && z.radar_index == m_index;
+}
+
+// Right turns the corner's side clockwise, up moves its edge outwards. The
+// edges stay at least 50 m apart, as when dragging.
+void RadarDisplayPanel::NudgeZone(ZoneEdit z, double dx, double dy) {
+  const PpiGeometry g = Geometry();
+  if (!g.valid || !m_zone_set) return;
+  if (m_zone_corner_id != z.id) {
+    m_zone_corner_id = z.id;
+    m_zone_corner = 0;
+  }
+  if (m_zone_corner == 0) m_zone_corner = 1;
+  const double kMinDepthM = 50;
+  const double out = -dy * g.report_m / (g.radius * g.zoom);
+  const double turn = dx * kEblDegPerPixel * M_PI / 180.0;
+  auto wrap = [](double a) {
+    while (a <= -M_PI) a += 2 * M_PI;
+    while (a > M_PI) a -= 2 * M_PI;
+    return a;
+  };
+  if (m_zone_corner == 1) {
+    z.start_rad = wrap(z.start_rad + turn);
+    z.start_m = std::max(0.0, std::min(z.start_m + out, z.end_m - kMinDepthM));
+  } else {
+    z.end_rad = wrap(z.end_rad + turn);
+    z.end_m = std::max(z.end_m + out, z.start_m + kMinDepthM);
+  }
+  m_zone_set(z, /*commit=*/false);
+}
+
 // Enter or Space: done adjusting a marker; or else name the target at the
 // cursor, or acquire one there, as a double click does
 void RadarDisplayPanel::KeySelect() {
@@ -2221,6 +2286,11 @@ void RadarDisplayPanel::KeyDrop() {
 }
 
 bool RadarDisplayPanel::KeyEscape() {
+  ZoneEdit z;
+  if (EditedZone(z)) {
+    if (m_zone_set) m_zone_set(ZoneEdit(), /*commit=*/false);  // Cancel
+    return true;
+  }
   if (m_ebl_arm > 0) {
     m_ebl_arm = 0;
     NotifyMarkers();
@@ -2258,7 +2328,9 @@ void RadarDisplayPanel::DrawKeyCursor(wxDC& dc, const PpiGeometry& g,
 
 // The list of keys, over the middle of the picture until the next key or click
 void RadarDisplayPanel::DrawKeyHelp(wxDC& dc) {
+  // A row without a key is the heading of the rows under it
   const wxString keys[][2] = {
+      {wxEmptyString, _("On the radar picture")},
       {L"\u2190 \u2191 \u2192 \u2193",
        _("Move the cursor, or the VRM/EBL while adjusting it")},
       {_("Shift + arrows"), _("Move the picture")},
@@ -2271,11 +2343,24 @@ void RadarDisplayPanel::DrawKeyHelp(wxDC& dc) {
       {_("-, Page Down"), _("Longer range")},
       {L"I / O", _("Enlarge / shrink the picture")},
       {L"?", _("Show this list")},
+      {wxEmptyString, _("On a slider in the controls")},
+      {L"\u2190 \u2193 / \u2191 \u2192", _("Decrease / increase the value")},
+      {_("Tab"), _("Go to the next setting")},
+      {_("Enter"), _("Keep the value and close the controls")},
+      {_("Esc"), _("Put the old value back and close the controls")},
+      {wxEmptyString, _("While editing a guard zone")},
+      {L"\u2190 \u2191 \u2192 \u2193",
+       _("Move the inner start corner, or the outer end corner")},
+      {_("Space"), _("Change to the other corner")},
+      {_("Enter"), _("Save")},
+      {_("Esc"), _("Cancel")},
   };
   const wxString footer =
       _("The radar picture has the keys after a click on it.\n"
         "A click on the chart gives them back to the chart.");
   dc.SetFont(GetFont());
+  wxFont bold = GetFont();
+  bold.SetWeight(wxFONTWEIGHT_BOLD);
   wxCoord kw = 0, dw = 0, lh = 0;
   for (const auto& k : keys) {
     wxCoord w, h;
@@ -2288,9 +2373,11 @@ void RadarDisplayPanel::DrawKeyHelp(wxDC& dc) {
   wxCoord fw = 0, fh = 0;
   dc.GetMultiLineTextExtent(footer, &fw, &fh);
   const int pad = DipOf(this, 12), gap = DipOf(this, 16);
-  const int n = static_cast<int>(sizeof(keys) / sizeof(keys[0]));
+  const int row = lh + DipOf(this, 3), section = DipOf(this, 8);
+  int body = 0;
+  for (const auto& k : keys) body += row + (k[0].empty() ? section : 0);
   const int w = std::max<int>(kw + gap + dw, fw) + 2 * pad;
-  const int h = n * (lh + DipOf(this, 3)) + gap + fh + 2 * pad;
+  const int h = body + gap + fh + 2 * pad - section;
   const wxSize sz = GetClientSize();
   const int avail_w = std::max(16, sz.x - m_obscured_right);
   const wxRect box(std::max(0, (avail_w - w) / 2), std::max(0, (sz.y - h) / 2),
@@ -2298,13 +2385,21 @@ void RadarDisplayPanel::DrawKeyHelp(wxDC& dc) {
   dc.SetPen(wxPen(m_theme.lozenge_border, DipOf(this, 1)));
   dc.SetBrush(wxBrush(m_theme.lozenge_bg));
   dc.DrawRoundedRectangle(box, DipOf(this, 8));
-  int y = box.y + pad;
+  int y = box.y + pad - section;
   for (const auto& k : keys) {
-    dc.SetTextForeground(m_theme.text);
-    dc.DrawText(k[0], box.x + pad, y);
-    dc.SetTextForeground(m_theme.dim_text);
-    dc.DrawText(k[1], box.x + pad + kw + gap, y);
-    y += lh + DipOf(this, 3);
+    if (k[0].empty()) {
+      y += section;
+      dc.SetFont(bold);
+      dc.SetTextForeground(m_theme.text);
+      dc.DrawText(k[1], box.x + pad, y);
+      dc.SetFont(GetFont());
+    } else {
+      dc.SetTextForeground(m_theme.text);
+      dc.DrawText(k[0], box.x + pad, y);
+      dc.SetTextForeground(m_theme.dim_text);
+      dc.DrawText(k[1], box.x + pad + kw + gap, y);
+    }
+    y += row;
   }
   dc.SetTextForeground(m_theme.dim_text);
   dc.DrawLabel(footer, wxRect(box.x + pad, y + gap, w - 2 * pad, fh));

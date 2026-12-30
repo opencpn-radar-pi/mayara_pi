@@ -11,6 +11,7 @@
 #ifndef MAYARA_THEMED_CONTROLS_H_
 #define MAYARA_THEMED_CONTROLS_H_
 
+#include <functional>
 #include <vector>
 
 #include <wx/control.h>
@@ -52,15 +53,27 @@ class ThemedSlider : public wxControl {
   void SetTheme(const MayaraTheme& t);
   int GetValue() const { return m_value; }
   void SetValue(int v);
+  // Keys, while the slider has the focus: `step(n)` for the arrow keys (n is
+  // +1 or -1; right and up increase) and Page Up / Down (+10 / -10), and
+  // Enter and Escape. The slider does not move itself: whoever owns the
+  // value steps it in its own units and sets it back. Tab goes on to the
+  // next control.
+  void SetKeyHandlers(std::function<void(int)> step,
+                      std::function<void()> enter,
+                      std::function<void()> escape);
 
  private:
   void OnPaint(wxPaintEvent&);
   void OnMouse(wxMouseEvent&);
+  void OnKeyDown(wxKeyEvent&);
   void SetFromX(int x, bool dragging);
 
   MayaraTheme m_theme;
   int m_value = 0;
   bool m_dragging = false;
+  std::function<void(int)> m_key_step;
+  std::function<void()> m_key_enter;
+  std::function<void()> m_key_escape;
 };
 
 class ThemedChoicePopup;  // defined in ThemedControls.cpp
