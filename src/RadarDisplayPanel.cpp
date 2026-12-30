@@ -1995,6 +1995,10 @@ void RadarDisplayPanel::OnChar(wxKeyEvent& e) {
       // While a zone is edited: the other corner
       ZoneEdit z;
       if (EditedZone(z)) {
+        if (m_zone_corner_id != z.id) {
+          m_zone_corner_id = z.id;
+          m_zone_corner = 0;
+        }
         m_zone_corner = m_zone_corner == 1 ? 2 : 1;
         Refresh(false);
         return;
@@ -2227,8 +2231,14 @@ bool RadarDisplayPanel::EditedZone(ZoneEdit& z) const {
   return z.active && z.radar_index == m_index;
 }
 
+double RadarDisplayPanel::ZoneMaxDistance(const std::string& id) const {
+  return ::ZoneMaxDistance(m_client ? m_client->ControlsAt(m_index) : nullptr,
+                           id);
+}
+
 // Right turns the corner's side clockwise, up moves its edge outwards. The
-// edges stay at least 50 m apart, as when dragging.
+// edges stay at least 50 m apart, as when dragging, and within the furthest
+// the zone may reach.
 void RadarDisplayPanel::NudgeZone(ZoneEdit z, double dx, double dy) {
   const PpiGeometry g = Geometry();
   if (!g.valid || !m_zone_set) return;
@@ -2237,7 +2247,6 @@ void RadarDisplayPanel::NudgeZone(ZoneEdit z, double dx, double dy) {
     m_zone_corner = 0;
   }
   if (m_zone_corner == 0) m_zone_corner = 1;
-  const double kMinDepthM = 50;
   const double out = -dy * g.report_m / (g.radius * g.zoom);
   const double turn = dx * kEblDegPerPixel * M_PI / 180.0;
   auto wrap = [](double a) {
@@ -2247,11 +2256,13 @@ void RadarDisplayPanel::NudgeZone(ZoneEdit z, double dx, double dy) {
   };
   if (m_zone_corner == 1) {
     z.start_rad = wrap(z.start_rad + turn);
-    z.start_m = std::max(0.0, std::min(z.start_m + out, z.end_m - kMinDepthM));
+    z.start_m += out;
   } else {
     z.end_rad = wrap(z.end_rad + turn);
-    z.end_m = std::max(z.end_m + out, z.start_m + kMinDepthM);
+    z.end_m += out;
   }
+  KeepZoneDepth(z.start_m, z.end_m, ZoneMaxDistance(z.id),
+                /*moved_inner=*/m_zone_corner == 1);
   m_zone_set(z, /*commit=*/false);
 }
 

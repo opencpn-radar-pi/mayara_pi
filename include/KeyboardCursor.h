@@ -62,7 +62,8 @@ enum class Arrow { kUp, kDown, kLeft, kRight };
 class KeyMover {
  public:
   struct Step {
-    double x = 0, y = 0;
+    Step(double x_ = 0, double y_ = 0) : x(x_), y(y_) {}
+    double x, y;
   };
 
   // A key went down. Returns the step of that single press; a key already

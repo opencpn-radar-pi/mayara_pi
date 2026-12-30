@@ -124,6 +124,7 @@ class MayaraPpiWindow : public wxPanel {
                         std::function<void(const PpiPrefs&)> set);
   // The guard-zone edit shared by the controls and every picture in this
   // window. Owned here because both sides need the same one.
+  bool SaveZoneEdit(const std::function<void(const ZoneEdit&, bool)>& set);
   void WireZoneEditing();
 
   // Re-read the prefs and push them to the pictures + auto-hide timer. Public

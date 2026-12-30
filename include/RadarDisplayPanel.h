@@ -263,6 +263,7 @@ class RadarDisplayPanel : public wxPanel {
   // corner is the start side at the inner edge, the end corner the end side
   // at the outer edge.
   void NudgeZone(ZoneEdit z, double dx, double dy);
+  double ZoneMaxDistance(const std::string& id) const;
   void KeySelect();      // Enter, Space
   void KeyDrop();        // Delete, Backspace
   void KeyNextMarker();  // M

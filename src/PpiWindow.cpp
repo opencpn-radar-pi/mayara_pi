@@ -21,6 +21,7 @@
 #endif
 
 #include "ControlsPanel.h"
+#include "GuardZone.h"
 #include "MayaraClient.h"
 #include "RadarDisplayPanel.h"
 
@@ -827,6 +828,41 @@ void MayaraPpiWindow::SetPrefsHandlers(std::function<PpiPrefs()> get,
 // One ZoneEdit, handed to the controls and to every picture. A drag on the
 // picture and a keystroke in the panel both land here, and only a commit
 // reaches the radar.
+// Enter on a picture saves the zone being edited. The controls' Save does it
+// when they show that zone; when they show something else, a single control
+// for instance, the draft is sent from here, with the zone left on or off as
+// the radar has it.
+bool MayaraPpiWindow::SaveZoneEdit(
+    const std::function<void(const ZoneEdit&, bool)>& set) {
+  if (m_controls && m_controls->SaveZoneEdit()) return true;
+  ZoneEdit z = m_zone_edit;
+  if (!z.active || !m_client) return false;
+  RadarControls* controls = m_client->ControlsAt(z.radar_index);
+  if (!controls) return false;
+  KeepZoneDepth(z.start_m, z.end_m, ZoneMaxDistance(controls, z.id),
+                /*moved_inner=*/false);
+  ControlValue v = controls->Value(z.id);
+  const bool enabled = v.has_enabled ? v.enabled : true;
+  char buf[256];
+  std::snprintf(buf, sizeof(buf),
+                "{\"value\":%s,\"endValue\":%s,\"startDistance\":%s,"
+                "\"endDistance\":%s,\"enabled\":%s}",
+                JsonNum(z.start_rad).c_str(), JsonNum(z.end_rad).c_str(),
+                JsonNum(z.start_m).c_str(), JsonNum(z.end_m).c_str(),
+                enabled ? "true" : "false");
+  m_client->SetControlAt(z.radar_index, z.id, buf);
+  // Shown as sent until the radar says otherwise, as the controls' Save does
+  v.value = z.start_rad;
+  v.endValue = z.end_rad;
+  v.startDistance = z.start_m;
+  v.endDistance = z.end_m;
+  v.has_enabled = true;
+  v.enabled = enabled;
+  controls->SetValue(z.id, v);
+  set(ZoneEdit(), /*commit=*/false);  // the edit is over
+  return true;
+}
+
 void MayaraPpiWindow::WireZoneEditing() {
   auto get = [this]() { return m_zone_edit; };
   auto set = [this](const ZoneEdit& z, bool commit) {
@@ -852,8 +888,7 @@ void MayaraPpiWindow::WireZoneEditing() {
   };
   for (RadarDisplayPanel* p : m_radars) {
     p->SetZoneEditHandlers(get, set);
-    p->SetZoneSaveCallback(
-        [this]() { return m_controls && m_controls->SaveZoneEdit(); });
+    p->SetZoneSaveCallback([this, set]() { return SaveZoneEdit(set); });
   }
   if (m_controls) m_controls->SetZoneEditHandlers(get, set);
 

@@ -31,6 +31,7 @@
 
 #include "AngleField.h"
 #include "AngleScale.h"
+#include "GuardZone.h"
 #include "MayaraClient.h"
 #include "ServerText.h"
 #include "ThemedControls.h"
@@ -1293,7 +1294,8 @@ void ControlsBody::AddNumber(wxSizer* outer, const ControlDef& def) {
               !(entry->GetValue().ToDouble(&have) && have == cur))
             entry->ChangeValue(want);
         }
-        if (valtext) {
+        // Not while a spin shows where it is going
+        if (valtext && !*dragging) {
           if (adj) {
             const long a = std::lround(cur);
             valtext->SetLabel(a == 0 ? wxString("A")
@@ -1381,20 +1383,28 @@ void ControlsBody::AddNumber(wxSizer* outer, const ControlDef& def) {
       double target = 0;
       std::chrono::steady_clock::time_point last;
       wxTimer send;
+      // While a spin is under way the slider and its number show its target,
+      // not the radar's last value; a second after the last step the radar's
+      // value is shown again.
+      wxTimer hold;
     };
     auto ws = std::make_shared<WheelState>();
     WheelState* raw = ws.get();  // the timer lives in ws: no cycle
     ws->send.Bind(wxEVT_TIMER, [this, raw, send_value](wxTimerEvent&) {
       if (controls()) send_value(raw->target);
     });
-    cancel_wheel = [ws] {
+    ws->hold.Bind(wxEVT_TIMER,
+                  [dragging](wxTimerEvent&) { *dragging = false; });
+    cancel_wheel = [ws, dragging] {
       ws->send.Stop();
+      ws->hold.Stop();
       ws->last = {};
+      *dragging = false;
     };
     // Moves the value `notches` times `1/per_range` of its range, in whole
     // schema steps, counting on from a spin still under way.
-    auto spin = [this, id, def, mn, mx, stepv, ws](int notches,
-                                                    double per_range) {
+    auto spin = [this, id, def, mn, mx, stepv, ws, slider, valtext, units,
+                 dragging](int notches, double per_range) {
       ControlValue v = controls()->Value(id);
       const bool adj = def.hasAutoAdjustable && v.auto_;
       if (v.auto_ && !adj) return;  // the slider is disabled in auto, too
@@ -1409,6 +1419,19 @@ void ControlsBody::AddNumber(wxSizer* outer, const ControlDef& def) {
       ws->adj = adj;
       ws->last = now;
       ws->send.StartOnce(100);
+      // Shown at once: the radar only echoes the value once it is sent
+      *dragging = true;
+      ws->hold.StartOnce(1000);
+      if (hi > lo)
+        slider->SetValue(Clampi(
+            static_cast<int>((ws->target - lo) / (hi - lo) * 1000.0 + 0.5), 0,
+            1000));
+      if (valtext) {
+        const long a = std::lround(ws->target);
+        valtext->SetLabel(adj ? (a == 0 ? wxString("A")
+                                        : wxString::Format("A%+ld", a))
+                              : FormatVal(ws->target, units));
+      }
     };
     if (!m_single_id.empty()) {
       auto wheel = [this, ws, spin](wxMouseEvent& e) {
@@ -1451,12 +1474,17 @@ void ControlsBody::AddNumber(wxSizer* outer, const ControlDef& def) {
           before->stepped = true;
           spin(steps, 100.0);
         },
-        [this]() {
+        [this, ws, send_value]() {
+          // A step still waiting to be sent goes now: closing may destroy
+          // the controls, and the sender with them
+          if (ws->send.IsRunning()) {
+            ws->send.Stop();
+            if (controls()) send_value(ws->target);
+          }
           if (m_close) m_close();
         },
-        [this, id, def, before, ws, send_value]() {
-          ws->send.Stop();
-          ws->last = {};
+        [this, id, def, before, ws, send_value, cancel_wheel]() {
+          cancel_wheel();
           if (controls()) {
             const ControlValue v = controls()->Value(id);
             const bool adj = def.hasAutoAdjustable && v.auto_;
@@ -2070,8 +2098,7 @@ void ControlsBody::AddZone(wxSizer* outer, const ControlDef& def) {
 
   auto commit = [this, id, en, maxDist, from_fields]() {
     ZoneEdit z = from_fields();
-    if (z.start_m < 0) z.start_m = 0;
-    if (z.end_m > maxDist) z.end_m = maxDist;
+    KeepZoneDepth(z.start_m, z.end_m, maxDist, /*moved_inner=*/false);
     char buf[256];
     std::snprintf(buf, sizeof(buf),
                   "{\"value\":%s,\"endValue\":%s,\"startDistance\":%s,"
