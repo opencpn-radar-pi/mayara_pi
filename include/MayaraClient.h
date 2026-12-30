@@ -143,6 +143,14 @@ class MayaraClient {
   // mayara-server's own software version, empty until connected. See
   // m_server_version.
   std::string ServerVersion();
+  // Send a Signal K delta on the control stream; false when it is not open.
+  // Used to pass OpenCPN's navigation on to a mayara-server we run ourselves.
+  bool SendDelta(const std::string& delta);
+  // Whether the control stream is open; it reconnects by itself when not.
+  bool ControlOpen();
+  // How often the control stream has opened: it changes on every reconnect,
+  // also one between two looks at ControlOpen().
+  unsigned ControlOpenings() const { return m_control_openings.load(); }
 
   // Active-radar accessors (the one shown/controlled in the UI).
   RadarState* State();
@@ -231,6 +239,7 @@ class MayaraClient {
   std::string m_base_url;
   std::thread m_thread;
   std::atomic<bool> m_stop{false};
+  std::atomic<unsigned> m_control_openings{0};  // see ControlOpenings()
 
   std::mutex m_status_mutex;
   std::string m_status{"not connected"};
@@ -294,6 +303,9 @@ class MayaraClient {
   // Ids rather than indices: they survive a rediscovery reordering the list.
   std::set<std::string> m_watched_ids;
 
+  // Guards m_control_ws itself: the worker thread replaces it on every
+  // connection while the GUI thread sends navigation on it.
+  std::mutex m_control_mutex;
   std::unique_ptr<ix::WebSocket> m_control_ws;
 };
 

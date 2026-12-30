@@ -41,6 +41,7 @@ set(MAYARA_UNIT_SRCS
     ${MAYARA_ROOT}/src/GuardZone.cpp
     ${MAYARA_ROOT}/src/OverlayGeometry.cpp
     ${MAYARA_ROOT}/src/LabelPlacer.cpp
+    ${MAYARA_ROOT}/src/NavForwarder.cpp
 )
 
 set(MAYARA_TEST_SRCS
@@ -54,6 +55,7 @@ set(MAYARA_TEST_SRCS
     test_raster.cpp
     test_overlay_geometry.cpp
     test_label_placer.cpp
+    test_nav_forwarder.cpp
 )
 
 add_executable(mayara_tests ${MAYARA_TEST_SRCS} ${MAYARA_UNIT_SRCS})

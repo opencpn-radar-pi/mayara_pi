@@ -176,6 +176,7 @@ set(SRCS
     src/GuardZone.cpp
     src/OverlayGeometry.cpp
     src/LabelPlacer.cpp
+    src/NavForwarder.cpp
     src/GlOverlay.cpp
     src/RadarMessage.cpp
     src/MayaraDiscovery.cpp
@@ -206,6 +207,7 @@ set(HDRS
     include/ServerText.h
     include/OverlayGeometry.h
     include/LabelPlacer.h
+    include/NavForwarder.h
     include/GlOverlay.h
     include/WxCompat.h
     include/PopupCompat.h

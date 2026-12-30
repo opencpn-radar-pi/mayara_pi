@@ -165,6 +165,15 @@ fixed server-side once the two endpoints were compared.
 - **ARPA targets → AIVDM** — not done. TTM is what OpenCPN's own target list
   wants; AIVDM would mean minting AIS identities for radar contacts, which
   makes them indistinguishable from real AIS traffic downstream.
+- **OpenCPN's navigation → the local mayara-server** — done, needs
+  mayara-server 3.21 or later. radar_pi reads OpenCPN's position, heading and
+  AIS itself; mayara-server normally finds its own. When the plugin runs the
+  server here, it now passes OpenCPN's own-ship fix on as Signal K deltas once
+  a second, and its AIS targets when new or changed (and every 30 s, to keep
+  them alive); the server uses them only while it has
+  no Signal K or NMEA source of its own -- so a GPS or AIS receiver on a USB
+  port is enough. Not OpenCPN's heading while "Send heading to OpenCPN" is on
+  (that is the radar's own), and never ARPA targets (ours among them).
 - **Target-mixer address** — not done. Forwarding to another host is
   mayara-server's business: it already serves every client on the network,
   which is the same job done once instead of per plugin.

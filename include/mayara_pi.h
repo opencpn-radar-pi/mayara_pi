@@ -20,6 +20,7 @@
 
 #include "ocpn_plugin.h"
 
+#include "NavForwarder.h"
 #include "NavState.h"
 #include "RadarPalette.h"
 #include "RadarDisplayPanel.h"  // PpiPrefs, ZoneEdit
@@ -145,6 +146,13 @@ class mayara_pi : public opencpn_plugin_121 {
 #if MAYARA_LOCAL_SERVER
   // Ask, once per release, whether to install a newer local mayara-server.
   void MaybeOfferServerUpdate();
+  // Pass OpenCPN's own-ship navigation and AIS on to the mayara-server we
+  // run ourselves, which uses them while it has no source of its own.
+  void ForwardNavToServer(const PlugIn_Position_Fix_Ex& pfix);
+  mayara::OwnShipForwarder m_own_ship_fwd;
+  mayara::AisForwarder m_ais_fwd;
+  bool m_nav_fwd_on = false;  // last ForwardNavToServer() sent, for the log
+  unsigned m_nav_stream_openings = 0;  // ControlOpenings() when last sent
 #endif
   void LoadConfig();
   void SaveConfig();
