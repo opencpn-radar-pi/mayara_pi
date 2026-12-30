@@ -84,8 +84,10 @@ the focus, such as the chart after a click. Keys it has no use for are left
 alone. There is no `KeyboardEventHook`: the chart's keys never reach the
 plugin.
 
-Still open: keys for the sliders and guard zones, which mayara-server's web
-GUI is getting in its own second step.
+Sliders and guard zones have keys too: opening the controls gives the first
+slider the arrow keys, with Enter to keep the value and Escape to put the old
+one back; editing a guard zone lets the arrows move its start or end corner,
+Space change corner, Enter save and Escape cancel.
 
 ## Alarms
 
