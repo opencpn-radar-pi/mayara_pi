@@ -167,7 +167,7 @@ MayaraServer::~MayaraServer() {
   m_watchdog.Stop();
   if (m_state == CheckState::kChecking && m_dl_handle)
     OCPN_cancelDownloadFileBackground(m_dl_handle);
-  Stop();
+  StopOurs();
 }
 
 bool MayaraServer::PlatformSupported() { return !AssetSuffix().empty(); }
@@ -541,6 +541,13 @@ void MayaraServer::Stop() {
   Notify();
 }
 
+void MayaraServer::StopOurs() {
+  // A copy of ours left by a session that crashed needs nothing from us: it
+  // was started with --parent and exits once that OpenCPN is gone.
+  if (Running()) Stop();
+  m_pid = 0;
+}
+
 const char* MayaraServer::kEmulatorBrand = "emulator";
 
 long MayaraServer::StartHelp(wxString* file) const {
@@ -591,7 +598,7 @@ void MayaraServer::SetEnabled(bool on) {
   if (on)
     Start();
   else
-    Stop();
+    StopOurs();
   Notify();
 }
 
