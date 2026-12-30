@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **controls:** show and edit every angle in degrees, with a touch slider (#154) ([PR #154](https://github.com/opencpn-radar-pi/mayara_pi/pull/154))
 - **android:** leave the local mayara-server out of the Android build (#156) ([PR #156](https://github.com/opencpn-radar-pi/mayara_pi/pull/156))
 - **windows:** build a 64-bit plugin for 64-bit OpenCPN (#173) ([PR #173](https://github.com/opencpn-radar-pi/mayara_pi/pull/173))
+- pass OpenCPN's navigation and AIS on to the local server (#177) ([PR #177](https://github.com/opencpn-radar-pi/mayara_pi/pull/177))
 
 ### Changed
 
@@ -29,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - offer a server update only after OpenCPN has started (#171) ([PR #171](https://github.com/opencpn-radar-pi/mayara_pi/pull/171))
 - **settings:** show the download button when switching to a local server (#175) ([PR #175](https://github.com/opencpn-radar-pi/mayara_pi/pull/175))
 - **ci:** build the Ubuntu 22.04 packages for ubuntu-wx32 (#179) ([PR #179](https://github.com/opencpn-radar-pi/mayara_pi/pull/179))
+- leave a separately started mayara-server running when OpenCPN quits (#183) ([PR #183](https://github.com/opencpn-radar-pi/mayara_pi/pull/183))
 
 ## [0.1.5] - 2026-10-18
 
