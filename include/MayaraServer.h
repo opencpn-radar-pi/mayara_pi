@@ -132,6 +132,10 @@ class MayaraServer : public wxEvtHandler {
   // Stops whatever is serving on the local port, not merely the child we
   // launched: see RequestQuit().
   void Stop();
+  // Stops the server only if we started it ourselves. A mayara-server started
+  // on its own, on this computer, serves others too and must keep running
+  // when OpenCPN quits or the local server is switched off (#180).
+  void StopOurs();
 
   // Panels refresh through this; the panel unregisters itself when destroyed.
   void AddObserver(void* owner, std::function<void()> cb);
