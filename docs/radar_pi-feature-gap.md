@@ -69,6 +69,24 @@ The plugin declared `WANTS_CURSOR_LATLON` from the first scaffold without ever
 overriding the callback; it now also declares `WANTS_MOUSE_EVENTS` for the
 click and right-click positions, never claiming the event.
 
+## Keyboard
+
+radar_pi had no keys of its own; the request was moved here as #178. mayara_pi
+now has the keys of mayara-server's web GUI on the radar picture: arrows move
+a cursor that stays put on the ground, Enter or Space acquires the echo under
+it, Delete drops the target there, M adjusts VRM/EBL 1 and 2 with the arrows,
++ / - and Page Up / Down change range, Shift + arrows and Home pan and recentre
+the picture, I / O zoom it, and ? lists the keys.
+
+OpenCPN uses the arrows, + and - for the chart, so the picture takes keys only
+after it is clicked and gives them up as soon as anything else in OpenCPN has
+the focus, such as the chart after a click. Keys it has no use for are left
+alone. There is no `KeyboardEventHook`: the chart's keys never reach the
+plugin.
+
+Still open: keys for the sliders and guard zones, which mayara-server's web
+GUI is getting in its own second step.
+
 ## Alarms
 
 **Guard-zone bogey alarm.** The plugin subscribes to

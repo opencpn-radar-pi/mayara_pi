@@ -28,7 +28,7 @@
 #include "ServerText.h"
 #include "ocpn_plugin.h"
 
-enum { kRadarTimerId = wxID_HIGHEST + 10 };
+enum { kRadarTimerId = wxID_HIGHEST + 10, kKeyTimerId = wxID_HIGHEST + 11 };
 
 namespace {
 
@@ -189,15 +189,23 @@ wxBEGIN_EVENT_TABLE(RadarDisplayPanel, wxPanel)
     EVT_LEAVE_WINDOW(RadarDisplayPanel::OnLeave)
     EVT_LEFT_DCLICK(RadarDisplayPanel::OnLeftDClick)
     EVT_MOUSEWHEEL(RadarDisplayPanel::OnMouseWheel)
+    EVT_KEY_DOWN(RadarDisplayPanel::OnKeyDown)
+    EVT_CHAR(RadarDisplayPanel::OnChar)
+    EVT_KEY_UP(RadarDisplayPanel::OnKeyUp)
+    EVT_KILL_FOCUS(RadarDisplayPanel::OnKillFocus)
+    EVT_TIMER(kKeyTimerId, RadarDisplayPanel::OnKeyTimer)
 wxEND_EVENT_TABLE()
 
 RadarDisplayPanel::RadarDisplayPanel(wxWindow* parent, MayaraClient* client,
                                      int radar_index)
     : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize,
-              wxFULL_REPAINT_ON_RESIZE),
+              // Arrows, Enter and Tab reach the picture instead of moving
+              // the focus between windows
+              wxFULL_REPAINT_ON_RESIZE | wxWANTS_CHARS),
       m_client(client),
       m_index(radar_index),
-      m_timer(this, kRadarTimerId) {
+      m_timer(this, kRadarTimerId),
+      m_key_timer(this, kKeyTimerId) {
   SetBackgroundStyle(wxBG_STYLE_PAINT);
   SetMinSize(wxSize(256, 256));
   m_timer.Start(200);  // ~5 Hz
@@ -351,6 +359,9 @@ void RadarDisplayPanel::OnPaint(wxPaintEvent&) {
     dc.SetTextForeground(m_theme.text);
     dc.DrawText(status, 8, sz.y - 20);
   }
+
+  // The list of keys goes over the buttons too
+  if (m_show_help) DrawKeyHelp(dc);
 }
 
 void RadarDisplayPanel::DrawIconBar(wxDC& dc, const wxSize& sz) {
@@ -1233,11 +1244,16 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
   // layer; the picture's own pointer does not, and wins the readout chip --
   // when it is actually drawing one, which takes a pointer over the picture
   // itself, not merely over the window, and no drag in progress.
+  // Of the picture's two cursors, the one moved last has the chip.
   double own_brg = 0, own_dist = 0;
-  const bool own_chip =
+  const bool mouse_chip =
       m_cursor_in && !m_dragging && PointToPolar(m_cursor, own_brg, own_dist);
-  if (geo > 0 && has_heading) DrawChartCursor(dc, g, geo, own_chip);
-  if (m_cursor_in && !m_dragging) DrawCursor(dc, g);
+  const bool key_chip = m_key_cursor_on && geo > 0 &&
+                        (m_chip_keys || !mouse_chip);
+  if (geo > 0 && has_heading)
+    DrawChartCursor(dc, g, geo, mouse_chip || key_chip);
+  if (m_cursor_in && !m_dragging) DrawCursor(dc, g, !key_chip);
+  if (m_key_cursor_on && geo > 0) DrawKeyCursor(dc, g, key_chip);
 
   // Zoom/recentre chip, only while magnified or panned. Clicking it undoes
   // both, which is the only way back from a pan that ran off the window.
@@ -1260,6 +1276,7 @@ void RadarDisplayPanel::DrawLayers(wxDC& dc, const PpiGeometry& g) {
     dc.DrawText(z, chip.x + 8, chip.y + 4);
     m_recenter_rect = chip;
   }
+
 }
 
 // Guard zones as the server reports them: bow-relative angles in radians and
@@ -1466,7 +1483,8 @@ void RadarDisplayPanel::DrawVrmEblText(wxDC& dc, const PpiGeometry& g,
   }
 }
 
-void RadarDisplayPanel::DrawCursor(wxDC& dc, const PpiGeometry& g) {
+void RadarDisplayPanel::DrawCursor(wxDC& dc, const PpiGeometry& g,
+                                   bool chip) {
   double brg = 0, dist = 0;
   if (!PointToPolar(m_cursor, brg, dist)) return;
   const wxColour col = m_theme.dim_text;
@@ -1477,12 +1495,13 @@ void RadarDisplayPanel::DrawCursor(wxDC& dc, const PpiGeometry& g) {
   dc.DrawLine(m_cursor.x, m_cursor.y - 7, m_cursor.x, m_cursor.y - 2);
   dc.DrawLine(m_cursor.x, m_cursor.y + 2, m_cursor.x, m_cursor.y + 7);
 
-  DrawCursorChip(dc, g, brg, dist, m_theme.text);
+  if (chip) DrawCursorChip(dc, g, brg, dist, m_theme.text);
 }
 
 void RadarDisplayPanel::DrawCursorChip(wxDC& dc, const PpiGeometry& g,
                                        double brg, double dist,
-                                       const wxColour& col) {
+                                       const wxColour& col,
+                                       const wxString& note) {
   wxFont f = GetFont();
   SetPointSizeOf(f, std::max(7, PointSizeOf(f) - 1));
   dc.SetFont(f);
@@ -1496,6 +1515,7 @@ void RadarDisplayPanel::DrawCursorChip(wxDC& dc, const PpiGeometry& g,
     txt = wxString::Format(L"%03.0f°T %+.0f°R  %s", brg,
                            SignedRelative(brg - g.heading),
                            FormatRange(dist, g.metric));
+  if (!note.empty()) txt += L"  \u00b7  " + note;
   wxCoord tw, th;
   dc.GetTextExtent(txt, &tw, &th);
   // Bottom-left, window-fixed: a readout that follows the pointer covers the
@@ -1561,6 +1581,11 @@ void RadarDisplayPanel::OnLeftDown(wxMouseEvent& event) {
   // A zone handle takes precedence over panning: it is a much smaller target,
   // and the press that grabs it would otherwise start dragging the picture.
   m_zone_drag = ZoneHandleHit(m_mouse_down);
+  // A click gives the picture the keys; one on the chart takes them back.
+  m_has_keys = true;
+  m_show_help = false;
+  SetFocus();
+  Refresh(false);
   event.Skip();
 }
 
@@ -1603,6 +1628,7 @@ void RadarDisplayPanel::OnMotion(wxMouseEvent& event) {
   if (!m_cursor_in || std::abs(p.x - m_cursor.x) + std::abs(p.y - m_cursor.y) >= 3) {
     m_cursor = p;
     m_cursor_in = true;
+    m_chip_keys = false;
     Refresh(false);
   }
   event.Skip();
@@ -1780,10 +1806,13 @@ void RadarDisplayPanel::SetPrefs(const PpiPrefs& p) {
 }
 
 void RadarDisplayPanel::OnMouseWheel(wxMouseEvent& event) {
+  ZoomDisplay((event.GetWheelRotation() > 0) != m_reverse_zoom);
+}
+
+void RadarDisplayPanel::ZoomDisplay(bool in) {
   // Free PPI magnification, independent of the radar range control. Each notch
   // is ~15%; clamped to 0.5x - 5x. A notch back to ~1.0 snaps to exactly 1x.
-  const bool up = (event.GetWheelRotation() > 0) != m_reverse_zoom;
-  const double factor = up ? 1.15 : 1.0 / 1.15;
+  const double factor = in ? 1.15 : 1.0 / 1.15;
   double z = m_display_zoom * factor;
   if (z < 0.5) z = 0.5;
   if (z > 5.0) z = 5.0;
@@ -1830,4 +1859,453 @@ void RadarDisplayPanel::StepRange(int direction) {
   idx = std::max(0, std::min<int>(idx + direction, vals.size() - 1));
   m_client->SetControlAt(m_index, "range",
                          "{\"value\":" + std::to_string(vals[idx]) + "}");
+}
+
+// ---------------------------------------------------------------------------
+// Keyboard (#178), as in the web GUI of mayara-server. The picture only has
+// the keys after it was clicked: OpenCPN uses arrows, + and - for the chart,
+// and a key meant for the chart must not change the radar instead. Keys the
+// picture has no use for are left alone.
+
+namespace {
+
+// The arrow a key code stands for, if any
+bool ArrowFor(int code, Arrow& arrow) {
+  switch (code) {
+    case WXK_UP:
+    case WXK_NUMPAD_UP:
+      arrow = Arrow::kUp;
+      return true;
+    case WXK_DOWN:
+    case WXK_NUMPAD_DOWN:
+      arrow = Arrow::kDown;
+      return true;
+    case WXK_LEFT:
+    case WXK_NUMPAD_LEFT:
+      arrow = Arrow::kLeft;
+      return true;
+    case WXK_RIGHT:
+    case WXK_NUMPAD_RIGHT:
+      arrow = Arrow::kRight;
+      return true;
+  }
+  return false;
+}
+
+// Combinations with Ctrl, Alt or Cmd belong to OpenCPN and the system. AltGr,
+// which Windows reports as Ctrl + Alt, types characters such as + on some
+// keyboards, so it counts as none.
+bool IsCombination(const wxKeyEvent& e) {
+  const bool ctrl = e.ControlDown(), alt = e.AltDown();
+  if (ctrl && alt) return false;
+  return ctrl || alt || e.MetaDown();
+}
+
+double MsNow() { return NowUs() / 1000.0; }
+
+const int kKeyFrameMs = 30;
+// A target is "at the cursor" this close to it, in DIPs
+const int kCursorReach = 12;
+// The EBL turns this much for each pixel an arrow key moves
+const double kEblDegPerPixel = 0.5 / 3;
+const int64_t kNoteUs = 3000000;
+
+}  // namespace
+
+void RadarDisplayPanel::OnKeyDown(wxKeyEvent& e) {
+  if (!m_has_keys || IsCombination(e)) {
+    ReleaseKeys();
+    e.Skip();
+    return;
+  }
+  const int code = e.GetKeyCode();
+  // Any key closes the list of keys; Shift alone does not count
+  if (m_show_help && code != WXK_SHIFT) {
+    m_show_help = false;
+    Refresh(false);
+    return;
+  }
+  Arrow arrow;
+  if (ArrowFor(code, arrow)) {
+    // A key held with Shift pans the picture; let go of Shift and it moves
+    // the cursor again only on the next press
+    KeyMover& mover = e.ShiftDown() ? m_key_pan : m_key_move;
+    if (m_key_move.IsHeld(arrow) || m_key_pan.IsHeld(arrow)) return;
+    const KeyMover::Step s = mover.Press(arrow, MsNow());
+    if (e.ShiftDown())
+      KeyPan(s.x, s.y);
+    else
+      KeyMove(s.x, s.y);
+    if (!m_key_timer.IsRunning()) m_key_timer.Start(kKeyFrameMs);
+    return;
+  }
+  switch (code) {
+    case WXK_RETURN:
+    case WXK_NUMPAD_ENTER:
+      KeySelect();
+      return;
+    case WXK_DELETE:
+    case WXK_NUMPAD_DELETE:
+    case WXK_BACK:
+      KeyDrop();
+      return;
+    case WXK_ESCAPE:
+      if (!KeyEscape()) e.Skip();
+      return;
+    case WXK_PAGEUP:
+    case WXK_NUMPAD_PAGEUP:
+    case WXK_ADD:
+    case WXK_NUMPAD_ADD:
+      StepRange(-1);  // as the + button: a shorter range
+      return;
+    case WXK_PAGEDOWN:
+    case WXK_NUMPAD_PAGEDOWN:
+    case WXK_SUBTRACT:
+    case WXK_NUMPAD_SUBTRACT:
+      StepRange(+1);
+      return;
+    case WXK_HOME:
+    case WXK_NUMPAD_HOME:
+      CenterView();
+      return;
+  }
+  // Keys with a character arrive in OnChar, which knows the keyboard layout
+  e.Skip();
+}
+
+void RadarDisplayPanel::OnChar(wxKeyEvent& e) {
+  if (!m_has_keys || IsCombination(e)) {
+    e.Skip();
+    return;
+  }
+  switch (e.GetUnicodeKey()) {
+    case ' ':
+      KeySelect();
+      return;
+    // = is the key with the + on many keyboards
+    case '+':
+    case '=':
+      StepRange(-1);
+      return;
+    case '-':
+      StepRange(+1);
+      return;
+    case '?':
+      m_show_help = true;
+      Refresh(false);
+      return;
+    case 'm':
+    case 'M':
+      KeyNextMarker();
+      return;
+    case 'i':
+    case 'I':
+      ZoomDisplay(true);
+      return;
+    case 'o':
+    case 'O':
+      ZoomDisplay(false);
+      return;
+  }
+  e.Skip();
+}
+
+void RadarDisplayPanel::OnKeyUp(wxKeyEvent& e) {
+  Arrow arrow;
+  if (ArrowFor(e.GetKeyCode(), arrow)) {
+    m_key_move.Release(arrow);
+    m_key_pan.Release(arrow);
+  }
+  e.Skip();
+}
+
+void RadarDisplayPanel::OnKillFocus(wxFocusEvent& e) {
+  // The key-ups of held keys now go elsewhere
+  ReleaseKeys();
+  // Another window of ours or OpenCPN's has the focus now, such as the chart:
+  // the keys are its. Switching to another program leaves no window here, and
+  // coming back gives the keys back to the picture.
+  if (e.GetWindow()) m_has_keys = false;
+  m_show_help = false;
+  Refresh(false);
+  e.Skip();
+}
+
+void RadarDisplayPanel::ReleaseKeys() {
+  m_key_move.ReleaseAll();
+  m_key_pan.ReleaseAll();
+  m_key_timer.Stop();
+}
+
+void RadarDisplayPanel::OnKeyTimer(wxTimerEvent&) {
+  const double now = MsNow();
+  if (m_key_move.Moving()) {
+    const KeyMover::Step s = m_key_move.Advance(now);
+    if (s.x != 0 || s.y != 0) KeyMove(s.x, s.y);
+  }
+  if (m_key_pan.Moving()) {
+    const KeyMover::Step s = m_key_pan.Advance(now);
+    if (s.x != 0 || s.y != 0) KeyPan(s.x, s.y);
+  }
+  if (!m_key_move.Moving() && !m_key_pan.Moving()) m_key_timer.Stop();
+}
+
+CursorShip RadarDisplayPanel::Ship(const PpiGeometry& g) const {
+  CursorShip s;
+  if (m_nav) {
+    const NavState nav = m_nav();
+    s.has_position = nav.valid;
+    s.lat = nav.lat;
+    s.lon = nav.lon;
+  }
+  // The picture's own heading, so the cursor stays on the echo it was put on
+  s.has_heading = g.has_heading;
+  s.heading_deg = g.heading;
+  return s;
+}
+
+bool RadarDisplayPanel::KeyCursorAt(const PpiGeometry& g, double& x,
+                                    double& y, double& brg, double& dist) {
+  if (!m_key_cursor_on || !g.valid) return false;
+  double rel = 0;
+  m_key_cursor.From(Ship(g), rel, dist);
+  brg = g.heading + rel;
+  while (brg < 0) brg += 360;
+  while (brg >= 360) brg -= 360;
+  const double r = dist / g.report_m * g.radius * g.zoom;
+  const double a = (brg - g.up_bearing) * M_PI / 180.0;
+  x = g.center.x + r * std::sin(a);
+  y = g.center.y - r * std::cos(a);
+  return true;
+}
+
+void RadarDisplayPanel::KeyMove(double dx, double dy) {
+  const PpiGeometry g = Geometry();
+  if (!g.valid) return;
+  if (m_ebl_arm > 0) {
+    NudgeMarker(g, dx, dy);
+    return;
+  }
+  double x = 0, y = 0, brg = 0, dist = 0;
+  if (KeyCursorAt(g, x, y, brg, dist)) {
+    x += dx;
+    y += dy;
+  } else if (m_cursor_in) {
+    // It first appears where the mouse is, or else on the boat
+    x = m_cursor.x;
+    y = m_cursor.y;
+  } else {
+    x = g.center.x;
+    y = g.center.y;
+  }
+  const wxSize sz = GetClientSize();
+  x = std::max(0.0, std::min(x, static_cast<double>(sz.x)));
+  y = std::max(0.0, std::min(y, static_cast<double>(sz.y)));
+  const double ddx = x - g.center.x, ddy = y - g.center.y;
+  dist = std::hypot(ddx, ddy) / (g.radius * g.zoom) * g.report_m;
+  brg = g.up_bearing + std::atan2(ddx, -ddy) * 180.0 / M_PI;
+  m_key_cursor = GroundCursor(brg - g.heading, dist, Ship(g));
+  m_key_cursor_on = true;
+  m_chip_keys = true;
+  Refresh(false);
+}
+
+void RadarDisplayPanel::KeyPan(double dx, double dy) {
+  if (m_lock_pan) return;
+  m_pan_x += dx;
+  m_pan_y += dy;
+  const int px = static_cast<int>(m_pan_x), py = static_cast<int>(m_pan_y);
+  if (px == 0 && py == 0) return;
+  m_pan_x -= px;
+  m_pan_y -= py;
+  // The boat stays on the screen
+  const wxSize sz = GetClientSize();
+  const int half_w = std::max(16, sz.x - m_obscured_right) / 2;
+  const int half_h = sz.y / 2;
+  m_off_center.x = std::max(-half_w, std::min(half_w, m_off_center.x + px));
+  m_off_center.y = std::max(-half_h, std::min(half_h, m_off_center.y + py));
+  Refresh(false);
+}
+
+// Up lengthens the VRM, right turns the EBL clockwise
+void RadarDisplayPanel::NudgeMarker(const PpiGeometry& g, double dx,
+                                    double dy) {
+  VrmEbl& m = m_vrmebl[m_ebl_arm - 1];
+  const double m_per_px = g.report_m / (g.radius * g.zoom);
+  const wxSize sz = GetClientSize();
+  // No further than the window reaches, unless it is already beyond that
+  const double limit =
+      std::max(m.distance_m, std::hypot(sz.x, sz.y) * m_per_px);
+  m.distance_m = std::max(0.0, std::min(m.distance_m - dy * m_per_px, limit));
+  double deg = m.bearing_rad * 180.0 / M_PI + dx * kEblDegPerPixel;
+  while (deg <= -180.0) deg += 360.0;
+  while (deg > 180.0) deg -= 360.0;
+  m.bearing_rad = deg * M_PI / 180.0;
+  m.enabled = true;
+  NotifyMarkers();
+}
+
+// M: adjust marker 1, then marker 2, then the cursor again. This is the same
+// cycle as the VRM/EBL button; a marker not yet placed starts at the
+// keyboard cursor, the mouse, or else halfway out, dead ahead.
+void RadarDisplayPanel::KeyNextMarker() {
+  m_ebl_arm = (m_ebl_arm + 1) % (kVrmEblCount + 1);
+  if (m_ebl_arm > 0 && !m_vrmebl[m_ebl_arm - 1].enabled) {
+    const PpiGeometry g = Geometry();
+    VrmEbl& m = m_vrmebl[m_ebl_arm - 1];
+    double x = 0, y = 0, brg = 0, dist = 0;
+    if (KeyCursorAt(g, x, y, brg, dist) ||
+        (m_cursor_in && PointToPolar(m_cursor, brg, dist))) {
+      double rel = brg - g.heading;
+      while (rel <= -180.0) rel += 360.0;
+      while (rel > 180.0) rel -= 360.0;
+      m.bearing_rad = rel * M_PI / 180.0;
+      m.distance_m = dist;
+    } else if (g.valid) {
+      m.bearing_rad = 0;
+      m.distance_m = g.report_m / 2;
+    }
+    m.enabled = g.valid || m.distance_m > 0;
+  }
+  NotifyMarkers();
+}
+
+uint64_t RadarDisplayPanel::TargetAtKeyCursor(const PpiGeometry& g) {
+  double x = 0, y = 0, brg = 0, dist = 0;
+  if (!m_client || !KeyCursorAt(g, x, y, brg, dist)) return 0;
+  uint64_t nearest = 0;
+  double reach = DipOf(this, kCursorReach);
+  for (const RadarTarget& t : m_client->TargetsAt(m_index)) {
+    if (t.distance_m <= 0 || t.status == RadarTarget::kLost) continue;
+    const double r = g.radius * t.distance_m / g.report_m * g.zoom;
+    const double a = (t.bearing_deg - g.up_bearing) * M_PI / 180.0;
+    const double d =
+        std::hypot(g.center.x + r * std::sin(a) - x,
+                   g.center.y - r * std::cos(a) - y);
+    if (d <= reach) {
+      nearest = t.id;
+      reach = d;
+    }
+  }
+  return nearest;
+}
+
+// Enter or Space: done adjusting a marker; or else name the target at the
+// cursor, or acquire one there, as a double click does
+void RadarDisplayPanel::KeySelect() {
+  if (m_ebl_arm > 0) {
+    m_ebl_arm = 0;
+    NotifyMarkers();
+    return;
+  }
+  const PpiGeometry g = Geometry();
+  double x = 0, y = 0, brg = 0, dist = 0;
+  if (!m_client || !KeyCursorAt(g, x, y, brg, dist)) return;
+  if (const uint64_t id = TargetAtKeyCursor(g)) {
+    NoteAtCursor(wxString::Format(_("Target %llu"),
+                                  static_cast<unsigned long long>(id)));
+    return;
+  }
+  m_client->AcquireTargetAt(m_index, brg, dist);
+  NoteAtCursor(_("Acquiring a target"));
+}
+
+void RadarDisplayPanel::KeyDrop() {
+  if (m_ebl_arm > 0 || !m_client) return;
+  const PpiGeometry g = Geometry();
+  if (const uint64_t id = TargetAtKeyCursor(g)) {
+    m_client->CancelTargetAt(m_index, id);
+    NoteAtCursor(wxString::Format(_("Dropped target %llu"),
+                                  static_cast<unsigned long long>(id)));
+  }
+}
+
+bool RadarDisplayPanel::KeyEscape() {
+  if (m_ebl_arm > 0) {
+    m_ebl_arm = 0;
+    NotifyMarkers();
+    return true;
+  }
+  if (m_key_cursor_on) {
+    m_key_cursor_on = false;
+    m_note.clear();
+    Refresh(false);
+    return true;
+  }
+  return false;
+}
+
+void RadarDisplayPanel::NoteAtCursor(const wxString& note) {
+  m_note = note;
+  m_note_until_us = NowUs() + kNoteUs;
+  m_chip_keys = true;
+  Refresh(false);
+}
+
+void RadarDisplayPanel::DrawKeyCursor(wxDC& dc, const PpiGeometry& g,
+                                      bool chip) {
+  double x = 0, y = 0, brg = 0, dist = 0;
+  if (!KeyCursorAt(g, x, y, brg, dist)) return;
+  const wxPoint p(static_cast<int>(std::lround(x)),
+                  static_cast<int>(std::lround(y)));
+  // Bolder than the mouse's, so the two are told apart
+  DrawCrosshair(dc, this, p, 9, *wxBLACK, 4);
+  DrawCrosshair(dc, this, p, 9, m_theme.text, 2);
+  if (!chip) return;
+  if (!m_note.empty() && NowUs() > m_note_until_us) m_note.clear();
+  DrawCursorChip(dc, g, brg, dist, m_theme.text, m_note);
+}
+
+// The list of keys, over the middle of the picture until the next key or click
+void RadarDisplayPanel::DrawKeyHelp(wxDC& dc) {
+  const wxString keys[][2] = {
+      {L"\u2190 \u2191 \u2192 \u2193",
+       _("Move the cursor, or the VRM/EBL while adjusting it")},
+      {_("Shift + arrows"), _("Move the picture")},
+      {_("Home"), _("Put the picture back in the middle")},
+      {_("Enter, Space"), _("Make the echo at the cursor a target")},
+      {_("Delete, Backspace"), _("Drop the target at the cursor")},
+      {L"M", _("Adjust VRM/EBL 1, then VRM/EBL 2")},
+      {_("Esc"), _("Stop adjusting the VRM/EBL, or hide the cursor")},
+      {_("+, Page Up"), _("Shorter range")},
+      {_("-, Page Down"), _("Longer range")},
+      {L"I / O", _("Enlarge / shrink the picture")},
+      {L"?", _("Show this list")},
+  };
+  const wxString footer =
+      _("The radar picture has the keys after a click on it.\n"
+        "A click on the chart gives them back to the chart.");
+  dc.SetFont(GetFont());
+  wxCoord kw = 0, dw = 0, lh = 0;
+  for (const auto& k : keys) {
+    wxCoord w, h;
+    dc.GetTextExtent(k[0], &w, &h);
+    kw = std::max(kw, w);
+    lh = std::max(lh, h);
+    dc.GetTextExtent(k[1], &w, &h);
+    dw = std::max(dw, w);
+  }
+  wxCoord fw = 0, fh = 0;
+  dc.GetMultiLineTextExtent(footer, &fw, &fh);
+  const int pad = DipOf(this, 12), gap = DipOf(this, 16);
+  const int n = static_cast<int>(sizeof(keys) / sizeof(keys[0]));
+  const int w = std::max<int>(kw + gap + dw, fw) + 2 * pad;
+  const int h = n * (lh + DipOf(this, 3)) + gap + fh + 2 * pad;
+  const wxSize sz = GetClientSize();
+  const int avail_w = std::max(16, sz.x - m_obscured_right);
+  const wxRect box(std::max(0, (avail_w - w) / 2), std::max(0, (sz.y - h) / 2),
+                   w, h);
+  dc.SetPen(wxPen(m_theme.lozenge_border, DipOf(this, 1)));
+  dc.SetBrush(wxBrush(m_theme.lozenge_bg));
+  dc.DrawRoundedRectangle(box, DipOf(this, 8));
+  int y = box.y + pad;
+  for (const auto& k : keys) {
+    dc.SetTextForeground(m_theme.text);
+    dc.DrawText(k[0], box.x + pad, y);
+    dc.SetTextForeground(m_theme.dim_text);
+    dc.DrawText(k[1], box.x + pad + kw + gap, y);
+    y += lh + DipOf(this, 3);
+  }
+  dc.SetTextForeground(m_theme.dim_text);
+  dc.DrawLabel(footer, wxRect(box.x + pad, y + gap, w - 2 * pad, fh));
 }

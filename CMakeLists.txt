@@ -177,6 +177,7 @@ set(SRCS
     src/OverlayGeometry.cpp
     src/LabelPlacer.cpp
     src/NavForwarder.cpp
+    src/KeyboardCursor.cpp
     src/GlOverlay.cpp
     src/RadarMessage.cpp
     src/MayaraDiscovery.cpp
@@ -208,6 +209,7 @@ set(HDRS
     include/OverlayGeometry.h
     include/LabelPlacer.h
     include/NavForwarder.h
+    include/KeyboardCursor.h
     include/GlOverlay.h
     include/WxCompat.h
     include/PopupCompat.h
