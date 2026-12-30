@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - restore windows on the display they overlap most; keep the chart reserve with other docks (#160) ([PR #160](https://github.com/opencpn-radar-pi/mayara_pi/pull/160))
 - **rendering:** drop spokes whose angle is out of range as an unsigned value (#167) ([PR #167](https://github.com/opencpn-radar-pi/mayara_pi/pull/167))
 - offer a server update only after OpenCPN has started (#171) ([PR #171](https://github.com/opencpn-radar-pi/mayara_pi/pull/171))
+- **settings:** show the download button when switching to a local server (#175) ([PR #175](https://github.com/opencpn-radar-pi/mayara_pi/pull/175))
+- **ci:** build the Ubuntu 22.04 packages for ubuntu-wx32 (#179) ([PR #179](https://github.com/opencpn-radar-pi/mayara_pi/pull/179))
 
 ## [0.1.5] - 2026-10-18
 
