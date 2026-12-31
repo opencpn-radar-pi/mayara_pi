@@ -1271,17 +1271,19 @@ void ControlsBody::AddNumber(wxSizer* outer, const ControlDef& def) {
   // Track dragging explicitly (a toggle-button click doesn't move focus off the
   // slider on macOS, so a HasFocus() guard would leave it stuck).
   auto dragging = std::make_shared<bool>(false);
+  // A step by the keys or the wheel, shown before the radar has it
+  auto previewing = std::make_shared<bool>(false);
 
   std::function<void(const ControlValue&)> refresh =
       [slider, entry, valtext, minus, plus, autobtn, def, mn, mx, units,
-       dragging](const ControlValue& v) {
+       dragging, previewing](const ControlValue& v) {
         const bool adj = def.hasAutoAdjustable && v.auto_;
         const double lo = adj ? def.autoAdjustMin : mn;
         const double hi = adj ? def.autoAdjustMax : mx;
         const double cur = adj ? v.autoValue : v.value;
         // *dragging also covers "the field has focus": overwriting what
         // someone is halfway through typing is worse than a stale display.
-        if (slider && !*dragging && hi > lo)
+        if (slider && !*dragging && !*previewing && hi > lo)
           slider->SetValue(Clampi(
               static_cast<int>((cur - lo) / (hi - lo) * 1000.0 + 0.5), 0,
               1000));
@@ -1295,7 +1297,7 @@ void ControlsBody::AddNumber(wxSizer* outer, const ControlDef& def) {
             entry->ChangeValue(want);
         }
         // Not while a spin shows where it is going
-        if (valtext && !*dragging) {
+        if (valtext && !*previewing) {
           if (adj) {
             const long a = std::lround(cur);
             valtext->SetLabel(a == 0 ? wxString("A")
@@ -1394,17 +1396,17 @@ void ControlsBody::AddNumber(wxSizer* outer, const ControlDef& def) {
       if (controls()) send_value(raw->target);
     });
     ws->hold.Bind(wxEVT_TIMER,
-                  [dragging](wxTimerEvent&) { *dragging = false; });
-    cancel_wheel = [ws, dragging] {
+                  [previewing](wxTimerEvent&) { *previewing = false; });
+    cancel_wheel = [ws, previewing] {
       ws->send.Stop();
       ws->hold.Stop();
       ws->last = {};
-      *dragging = false;
+      *previewing = false;
     };
     // Moves the value `notches` times `1/per_range` of its range, in whole
     // schema steps, counting on from a spin still under way.
     auto spin = [this, id, def, mn, mx, stepv, ws, slider, valtext, units,
-                 dragging](int notches, double per_range) {
+                 previewing](int notches, double per_range) {
       ControlValue v = controls()->Value(id);
       const bool adj = def.hasAutoAdjustable && v.auto_;
       if (v.auto_ && !adj) return;  // the slider is disabled in auto, too
@@ -1420,7 +1422,7 @@ void ControlsBody::AddNumber(wxSizer* outer, const ControlDef& def) {
       ws->last = now;
       ws->send.StartOnce(100);
       // Shown at once: the radar only echoes the value once it is sent
-      *dragging = true;
+      *previewing = true;
       ws->hold.StartOnce(1000);
       if (hi > lo)
         slider->SetValue(Clampi(
