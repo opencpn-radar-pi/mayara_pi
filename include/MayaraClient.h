@@ -305,6 +305,17 @@ class MayaraClient {
 
   // Guards m_control_ws itself: the worker thread replaces it on every
   // connection while the GUI thread sends navigation on it.
+  // Control writes, one at a time per radar and control (SetControlAt)
+  struct PendingWrite {
+    std::string base, token, body;
+  };
+  struct WriteQueue {
+    bool busy = false;
+    bool has_next = false;
+    PendingWrite next;
+  };
+  std::mutex m_write_mutex;
+  std::map<std::string, WriteQueue> m_writes;
   std::mutex m_control_mutex;
   std::unique_ptr<ix::WebSocket> m_control_ws;
 };

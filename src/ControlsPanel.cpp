@@ -1456,6 +1456,7 @@ void ControlsBody::AddNumber(wxSizer* outer, const ControlDef& def) {
     // Escape puts back the value the slider had when it got the keyboard.
     // Every step was sent to the radar, so that value is sent again.
     struct Before {
+      bool auto_ = false;  // in Auto, of either kind
       bool adj = false;
       double value = 0;
       bool stepped = false;  // the keys moved it, and a write may be on its way
@@ -1464,6 +1465,7 @@ void ControlsBody::AddNumber(wxSizer* outer, const ControlDef& def) {
     slider->Bind(wxEVT_SET_FOCUS, [this, id, def, before](wxFocusEvent& e) {
       if (controls()) {
         const ControlValue v = controls()->Value(id);
+        before->auto_ = v.auto_;
         before->adj = def.hasAutoAdjustable && v.auto_;
         before->value = before->adj ? v.autoValue : v.value;
       }
@@ -1490,7 +1492,8 @@ void ControlsBody::AddNumber(wxSizer* outer, const ControlDef& def) {
           if (controls()) {
             const ControlValue v = controls()->Value(id);
             const bool adj = def.hasAutoAdjustable && v.auto_;
-            if (adj == before->adj &&
+            // Not over a change of mode made since: that would undo it
+            if (v.auto_ == before->auto_ && adj == before->adj &&
                 (before->stepped ||
                  (adj ? v.autoValue : v.value) != before->value))
               send_value(before->value);
@@ -2098,8 +2101,8 @@ void ControlsBody::AddZone(wxSizer* outer, const ControlDef& def) {
     }
   });
 
-  auto commit = [this, id, en, maxDist, from_fields]() {
-    ZoneEdit z = from_fields();
+  // Sends zone `z` and ends the edit
+  auto commit_zone = [this, id, en, maxDist](ZoneEdit z) {
     KeepZoneDepth(z.start_m, z.end_m, maxDist, /*moved_inner=*/false);
     char buf[256];
     std::snprintf(buf, sizeof(buf),
@@ -2124,8 +2127,13 @@ void ControlsBody::AddZone(wxSizer* outer, const ControlDef& def) {
     if (controls()) controls()->SetValue(id, local);
     if (m_zone_set) m_zone_set(ZoneEdit(), /*commit=*/false);  // edit is over
   };
+  auto commit = [commit_zone, from_fields]() { commit_zone(from_fields()); };
   save->Bind(wxEVT_BUTTON, [commit](wxCommandEvent&) { commit(); });
-  m_zone_save[id] = commit;
+  // Enter on the picture saves the draft itself: the fields show it rounded
+  // to whole metres and the angle's step
+  m_zone_save[id] = [this, commit_zone]() {
+    if (m_zone_get) commit_zone(m_zone_get());
+  };
 
   // Every keystroke, and every move of an angle's slider, feeds the shared
   // edit, so the handles on the picture follow the numbers. Nothing reaches

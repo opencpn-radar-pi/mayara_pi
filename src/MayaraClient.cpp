@@ -1231,24 +1231,50 @@ void MayaraClient::SetControlAt(int index, const std::string& control_id,
     if (index < 0 || index >= static_cast<int>(m_radars.size())) return;
     radar_id = m_radars[index]->id;
   }
-  const std::string base = m_base_url;
-  const std::string token = TokenFor(base);
-  std::thread([this, base, token, radar_id, control_id, json_body] {
-    ix::HttpClient http(/*async=*/false);
-    auto args = http.createRequest();
-    args->connectTimeout = 5;
-    args->transferTimeout = 5;
-    args->extraHeaders["Content-Type"] = "application/json";
-    if (!token.empty()) args->extraHeaders["Authorization"] = "Bearer " + token;
-    const std::string url = base + "/signalk/v2/api/vessels/self/radars/" +
-                            radar_id + "/controls/" + control_id;
-    auto resp = http.put(url, json_body, args);
-    LogLine(resp && resp->statusCode == 200 ? 2 : 1,
-            "PUT " + radar_id + "/" + control_id + " " + json_body + " -> " +
-                (resp ? std::to_string(resp->statusCode) : "no response"));
-    // A refused control is otherwise invisible: the radar simply ignores the
-    // click. Fold the status in so the UI can explain and ask for permission.
-    if (resp) NoteWriteStatus(resp->statusCode, base);
+  // One write at a time per control, in the order asked, so a later value
+  // never lands before an earlier one. Values asked for while one is on its
+  // way wait, and only the newest of them is sent.
+  PendingWrite req{m_base_url, TokenFor(m_base_url), json_body};
+  const std::string key = radar_id + "/" + control_id;
+  {
+    std::lock_guard<std::mutex> lock(m_write_mutex);
+    WriteQueue& q = m_writes[key];
+    if (q.busy) {
+      q.next = req;
+      q.has_next = true;
+      return;
+    }
+    q.busy = true;
+  }
+  std::thread([this, key, radar_id, control_id, req]() mutable {
+    for (;;) {
+      ix::HttpClient http(/*async=*/false);
+      auto args = http.createRequest();
+      args->connectTimeout = 5;
+      args->transferTimeout = 5;
+      args->extraHeaders["Content-Type"] = "application/json";
+      if (!req.token.empty())
+        args->extraHeaders["Authorization"] = "Bearer " + req.token;
+      const std::string url = req.base + "/signalk/v2/api/vessels/self/radars/" +
+                              radar_id + "/controls/" + control_id;
+      auto resp = http.put(url, req.body, args);
+      LogLine(resp && resp->statusCode == 200 ? 2 : 1,
+              "PUT " + radar_id + "/" + control_id + " " + req.body + " -> " +
+                  (resp ? std::to_string(resp->statusCode) : "no response"));
+      // A refused control is otherwise invisible: the radar simply ignores
+      // the click. Fold the status in so the UI can explain and ask for
+      // permission.
+      if (resp) NoteWriteStatus(resp->statusCode, req.base);
+
+      std::lock_guard<std::mutex> lock(m_write_mutex);
+      WriteQueue& q = m_writes[key];
+      if (!q.has_next) {
+        q.busy = false;
+        return;
+      }
+      req = q.next;
+      q.has_next = false;
+    }
   }).detach();
 }
 
