@@ -44,4 +44,19 @@ bool GuardZoneRing(const ControlValue& v, double bow_screen_rad,
 void AddGuardZoneOps(const ZoneRing& z, double cx, double cy,
                      const GuardZoneStyle& style, raster::Ops* ops);
 
+// The least a zone reaches from its inner to its outer edge, in metres, as
+// when dragging its handles in the web GUI.
+extern const double kGuardZoneMinDepthM;
+
+// Puts a zone's edges, in metres, back within what a zone may be: the inner
+// edge at 0 or beyond, the outer edge within `max_m` (when above 0), and the
+// two at least kGuardZoneMinDepthM apart. The edge just moved gives way:
+// the inner one when `moved_inner`, else the outer one.
+void KeepZoneDepth(double& start_m, double& end_m, double max_m,
+                   bool moved_inner);
+
+// The furthest guard zone `id` may reach, in metres, from the radar's schema;
+// 4000 when the schema does not say, as the controls assume.
+double ZoneMaxDistance(const RadarControls* controls, const std::string& id);
+
 #endif  // MAYARA_GUARD_ZONE_H_

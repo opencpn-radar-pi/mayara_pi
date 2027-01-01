@@ -408,7 +408,9 @@ void ThemedButton::OnClick(wxMouseEvent&) {
 // ---------------------------------------------------------------- ThemedSlider
 ThemedSlider::ThemedSlider(wxWindow* parent, const MayaraTheme& theme)
     : wxControl(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize,
-                wxBORDER_NONE),
+                // The arrows, Enter and Tab come here instead of moving the
+                // focus between controls
+                wxBORDER_NONE | wxWANTS_CHARS),
       m_theme(theme) {
   SetBackgroundStyle(wxBG_STYLE_PAINT);
   if (theme.menu_font_pt > 0) {
@@ -423,6 +425,77 @@ ThemedSlider::ThemedSlider(wxWindow* parent, const MayaraTheme& theme)
   Bind(wxEVT_MOTION, &ThemedSlider::OnMouse, this);
   Bind(wxEVT_MOUSE_CAPTURE_LOST,
        [this](wxMouseCaptureLostEvent&) { m_dragging = false; });
+  Bind(wxEVT_KEY_DOWN, &ThemedSlider::OnKeyDown, this);
+  // The thumb shows whether the keys go here
+  Bind(wxEVT_SET_FOCUS, [this](wxFocusEvent& e) {
+    Refresh();
+    e.Skip();
+  });
+  Bind(wxEVT_KILL_FOCUS, [this](wxFocusEvent& e) {
+    Refresh();
+    e.Skip();
+  });
+}
+
+void ThemedSlider::SetKeyHandlers(std::function<void(int)> step,
+                                  std::function<void()> enter,
+                                  std::function<void()> escape) {
+  m_key_step = std::move(step);
+  m_key_enter = std::move(enter);
+  m_key_escape = std::move(escape);
+}
+
+void ThemedSlider::OnKeyDown(wxKeyEvent& e) {
+  const bool plain =
+      !e.ControlDown() && !e.AltDown() && !e.MetaDown();
+  int steps = 0;
+  switch (e.GetKeyCode()) {
+    case WXK_RIGHT:
+    case WXK_NUMPAD_RIGHT:
+    case WXK_UP:
+    case WXK_NUMPAD_UP:
+      steps = 1;
+      break;
+    case WXK_LEFT:
+    case WXK_NUMPAD_LEFT:
+    case WXK_DOWN:
+    case WXK_NUMPAD_DOWN:
+      steps = -1;
+      break;
+    case WXK_PAGEUP:
+    case WXK_NUMPAD_PAGEUP:
+      steps = 10;
+      break;
+    case WXK_PAGEDOWN:
+    case WXK_NUMPAD_PAGEDOWN:
+      steps = -10;
+      break;
+    case WXK_RETURN:
+    case WXK_NUMPAD_ENTER:
+      if (plain && m_key_enter) {
+        m_key_enter();
+        return;
+      }
+      break;
+    case WXK_ESCAPE:
+      if (plain && m_key_escape) {
+        m_key_escape();
+        return;
+      }
+      break;
+    case WXK_TAB:
+      if (!e.ControlDown() && !e.AltDown()) {
+        Navigate(e.ShiftDown() ? wxNavigationKeyEvent::IsBackward
+                               : wxNavigationKeyEvent::IsForward);
+        return;
+      }
+      break;
+  }
+  if (steps != 0 && plain && IsEnabled() && m_key_step) {
+    m_key_step(steps);
+    return;
+  }
+  e.Skip();
 }
 
 void ThemedSlider::SetTheme(const MayaraTheme& t) {
@@ -452,6 +525,12 @@ void ThemedSlider::OnPaint(wxPaintEvent&) {
   dc.SetBrush(wxBrush(en ? m_theme.text : m_theme.dim_text));
   dc.SetPen(*wxTRANSPARENT_PEN);
   dc.DrawCircle(pos, ty, FromDIP(6));
+  // A ring round the thumb while the keys move it
+  if (HasFocus()) {
+    dc.SetBrush(*wxTRANSPARENT_BRUSH);
+    dc.SetPen(wxPen(m_theme.accent, FromDIP(2)));
+    dc.DrawCircle(pos, ty, FromDIP(9) - 1);
+  }
 }
 
 void ThemedSlider::SetFromX(int x, bool dragging) {
@@ -470,6 +549,8 @@ void ThemedSlider::SetFromX(int x, bool dragging) {
 void ThemedSlider::OnMouse(wxMouseEvent& event) {
   if (!IsEnabled()) return;
   if (event.LeftDown()) {
+    // The keys then work on this slider too
+    if (m_key_step) SetFocus();
     m_dragging = true;
     if (!HasCapture()) CaptureMouse();
     SetFromX(event.GetX(), true);

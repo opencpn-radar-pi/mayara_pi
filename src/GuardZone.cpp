@@ -64,3 +64,34 @@ void AddGuardZoneOps(const ZoneRing& z, double cx, double cy,
   ops->push_back(raster::SectorOutline(cx, cy, z.r_in, z.r_out, z.a0, z.a1,
                                        z.whole, 1.0, style.stroke));
 }
+
+const double kGuardZoneMinDepthM = 50;
+
+void KeepZoneDepth(double& start_m, double& end_m, double max_m,
+                   bool moved_inner) {
+  const double depth = kGuardZoneMinDepthM;
+  // Too short a range for the least depth: the zone fills what there is
+  if (max_m > 0 && max_m < depth) {
+    start_m = 0;
+    end_m = max_m;
+    return;
+  }
+  if (max_m > 0) {
+    end_m = std::min(end_m, max_m);
+    start_m = std::min(start_m, max_m - depth);
+  }
+  start_m = std::max(0.0, start_m);
+  end_m = std::max(end_m, depth);
+  if (end_m - start_m >= depth) return;
+  if (moved_inner)
+    start_m = end_m - depth;
+  else
+    end_m = start_m + depth;
+}
+
+double ZoneMaxDistance(const RadarControls* controls, const std::string& id) {
+  if (controls)
+    for (const ControlDef& d : controls->Schema())
+      if (d.id == id && d.maxDistance > 0) return d.maxDistance;
+  return 4000.0;
+}

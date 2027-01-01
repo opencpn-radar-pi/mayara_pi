@@ -42,6 +42,12 @@ class ControlsPanel : public wxWindow {
   void SetRadarList(std::vector<int> indices);
 
   void SetCloseCallback(std::function<void()> cb) { m_on_close = std::move(cb); }
+  // Gives the keyboard to the first slider, so the arrow keys work on it as
+  // soon as the controls open. False when none is on screen.
+  bool FocusFirstSlider();
+  // Saves the guard zone being edited, as its Save button does. False when
+  // none is being edited in these controls.
+  bool SaveZoneEdit();
   void SetSettingsCallback(std::function<void()> cb) {
     m_on_settings = std::move(cb);
   }

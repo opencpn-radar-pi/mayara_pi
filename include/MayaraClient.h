@@ -9,7 +9,9 @@
 #define MAYARA_CLIENT_H_
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -305,6 +307,20 @@ class MayaraClient {
 
   // Guards m_control_ws itself: the worker thread replaces it on every
   // connection while the GUI thread sends navigation on it.
+  // Control writes, one at a time per radar and control (SetControlAt).
+  // Stop() waits for the workers, which m_write_mutex and m_writes_done
+  // count down.
+  struct PendingWrite {
+    std::string base, token, body;
+  };
+  struct WriteQueue {
+    bool busy = false;
+    std::deque<PendingWrite> waiting;
+  };
+  std::mutex m_write_mutex;
+  std::map<std::string, WriteQueue> m_writes;
+  int m_write_workers = 0;
+  std::condition_variable m_writes_done;
   std::mutex m_control_mutex;
   std::unique_ptr<ix::WebSocket> m_control_ws;
 };

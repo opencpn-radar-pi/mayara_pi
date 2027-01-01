@@ -14,6 +14,7 @@
 #include <wx/wx.h>
 #include <wx/timer.h>
 
+#include "KeyboardCursor.h"
 #include "MayaraTheme.h"
 #include "NavState.h"
 #include "Raster.h"
@@ -198,6 +199,14 @@ class RadarDisplayPanel : public wxPanel {
 
   // Share the live guard-zone edit. `set` is called with commit=false while a
   // handle is being dragged (preview only) and commit=true on release.
+  // Saves the guard zone being edited, for Enter on the picture; false when
+  // nothing was saved.
+  void SetZoneSaveCallback(std::function<bool()> cb) {
+    m_zone_save = std::move(cb);
+  }
+  // Gives the picture the keys, as a click on it does: for when the
+  // controls close or a guard zone edit starts.
+  void TakeKeys();
   void SetZoneEditHandlers(
       std::function<ZoneEdit()> get,
       std::function<void(const ZoneEdit&, bool commit)> set) {
@@ -229,6 +238,42 @@ class RadarDisplayPanel : public wxPanel {
   void OnLeave(wxMouseEvent& event);       // drop the cursor readout
   void OnLeftDClick(wxMouseEvent& event);  // acquire an ARPA target
   void OnMouseWheel(wxMouseEvent& event);  // free PPI display zoom
+  void ZoomDisplay(bool in);               // one wheel notch, or I / O
+
+  // Keyboard (#178). The picture takes keys only after a click on it, and
+  // gives them up as soon as anything else in OpenCPN gets the focus, such
+  // as the chart: OpenCPN uses many of the same keys for the chart.
+  void OnKeyDown(wxKeyEvent& event);  // keys that have no character
+  void OnChar(wxKeyEvent& event);     // keys that do: + - ? M I O Space
+  void OnKeyUp(wxKeyEvent& event);
+  void OnKillFocus(wxFocusEvent& event);
+  void OnKeyTimer(wxTimerEvent& event);  // moves while an arrow is held
+  void ReleaseKeys();
+  CursorShip Ship(const PpiGeometry& g) const;
+  // Where the keyboard cursor is: screen point, true (or, without a heading,
+  // relative) bearing and distance. False while it is hidden.
+  bool KeyCursorAt(const PpiGeometry& g, double& x, double& y, double& brg,
+                   double& dist);
+  void KeyMove(double dx, double dy);  // the cursor, or the marker adjusted
+  void KeyPan(double dx, double dy);   // Shift + arrows
+  void NudgeMarker(const PpiGeometry& g, double dx, double dy);
+  // The guard zone being edited in this picture, if any
+  bool EditedZone(ZoneEdit& z) const;
+  // Moves the corner of the edited zone the arrow keys have: the start
+  // corner is the start side at the inner edge, the end corner the end side
+  // at the outer edge.
+  void NudgeZone(ZoneEdit z, double dx, double dy);
+  double ZoneMaxDistance(const std::string& id) const;
+  void KeySelect();      // Enter, Space
+  void KeyDrop();        // Delete, Backspace
+  void KeyNextMarker();  // M
+  bool KeyEscape();      // false when Escape had nothing to do here
+  // A short message after the cursor's readout, such as "Acquiring a target".
+  void NoteAtCursor(const wxString& note);
+  // The target nearest the keyboard cursor, within reach; 0 for none.
+  uint64_t TargetAtKeyCursor(const PpiGeometry& g);
+  void DrawKeyCursor(wxDC& dc, const PpiGeometry& g, bool chip);
+  void DrawKeyHelp(wxDC& dc);
   // Act on a click that was not a drag, at `p`.
   void HandleClick(const wxPoint& p);
   bool OnUiElement(const wxPoint& p) const;  // any button drawn over the picture
@@ -258,10 +303,11 @@ class RadarDisplayPanel : public wxPanel {
   // The VRM/EBL readouts, box and text, over everything geographic.
   void DrawVrmEblText(wxDC& dc, const PpiGeometry& g, double geo);
   // Cursor crosshair + a bearing/range readout for the pointer position.
-  void DrawCursor(wxDC& dc, const PpiGeometry& g);
+  void DrawCursor(wxDC& dc, const PpiGeometry& g, bool chip = true);
   // The bearing/range chip in the bottom-left corner, in `col`.
   void DrawCursorChip(wxDC& dc, const PpiGeometry& g, double brg, double dist,
-                      const wxColour& col);
+                      const wxColour& col,
+                      const wxString& note = wxEmptyString);
   // The chart pointer echoed onto this picture, plus the chart click marker.
   // `own_chip`: the picture's own pointer readout is showing, and keeps the
   // chip.
@@ -338,6 +384,25 @@ class RadarDisplayPanel : public wxPanel {
   bool m_cursor_in = false;
 
   bool m_reverse_zoom = false;  // from PpiPrefs
+
+  // Keyboard. m_has_keys: the picture was clicked and nothing else in
+  // OpenCPN has had the focus since.
+  bool m_has_keys = false;
+  bool m_key_cursor_on = false;
+  GroundCursor m_key_cursor;
+  bool m_chip_keys = false;  // the keyboard moved last, so its readout shows
+  KeyMover m_key_move;       // arrows: the cursor or a marker
+  KeyMover m_key_pan;        // Shift + arrows: the picture
+  double m_pan_x = 0, m_pan_y = 0;  // pan not yet a whole pixel
+  wxTimer m_key_timer;
+  wxString m_note;
+  int64_t m_note_until_us = 0;
+  bool m_show_help = false;
+  // Corner of the edited zone the arrow keys move: 0 none yet, 1 start,
+  // 2 end; for the zone m_zone_corner_id.
+  int m_zone_corner = 0;
+  std::string m_zone_corner_id;
+  std::function<bool()> m_zone_save;
 
   // Live guard-zone edit, shared with the controls panel.
   std::function<ZoneEdit()> m_zone_get;
