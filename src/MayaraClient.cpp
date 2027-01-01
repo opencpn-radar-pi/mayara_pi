@@ -80,6 +80,12 @@ void MayaraClient::Stop() {
   if (m_thread.joinable()) m_thread.join();
   if (m_auth_thread.joinable()) m_auth_thread.join();
   if (m_targets_thread.joinable()) m_targets_thread.join();
+  // Control writes still on their way: each runs on a detached thread that
+  // uses this client, so wait for them, at most one PUT's timeouts each.
+  {
+    std::unique_lock<std::mutex> lock(m_write_mutex);
+    m_writes_done.wait(lock, [this] { return m_write_workers == 0; });
+  }
   // The worker may have published a new control socket while we waited.
   std::unique_ptr<ix::WebSocket> late;
   {
@@ -1232,19 +1238,21 @@ void MayaraClient::SetControlAt(int index, const std::string& control_id,
     radar_id = m_radars[index]->id;
   }
   // One write at a time per control, in the order asked, so a later value
-  // never lands before an earlier one. Values asked for while one is on its
-  // way wait, and only the newest of them is sent.
+  // never lands before an earlier one. Writes asked for while one is on its
+  // way wait their turn, all of them: each may set fields the next does not
+  // (Auto alone, or Auto with its offset).
   PendingWrite req{m_base_url, TokenFor(m_base_url), json_body};
   const std::string key = radar_id + "/" + control_id;
   {
     std::lock_guard<std::mutex> lock(m_write_mutex);
+    if (m_stop) return;
     WriteQueue& q = m_writes[key];
     if (q.busy) {
-      q.next = req;
-      q.has_next = true;
+      q.waiting.push_back(req);
       return;
     }
     q.busy = true;
+    ++m_write_workers;
   }
   std::thread([this, key, radar_id, control_id, req]() mutable {
     for (;;) {
@@ -1268,12 +1276,15 @@ void MayaraClient::SetControlAt(int index, const std::string& control_id,
 
       std::lock_guard<std::mutex> lock(m_write_mutex);
       WriteQueue& q = m_writes[key];
-      if (!q.has_next) {
+      // Nothing new starts once the client is stopping
+      if (q.waiting.empty() || m_stop) {
+        q.waiting.clear();
         q.busy = false;
+        if (--m_write_workers == 0) m_writes_done.notify_all();
         return;
       }
-      req = q.next;
-      q.has_next = false;
+      req = q.waiting.front();
+      q.waiting.pop_front();
     }
   }).detach();
 }
