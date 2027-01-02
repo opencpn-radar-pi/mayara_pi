@@ -398,7 +398,9 @@ the rasterizer instead -- and is inert on every other platform. There is no
 local mayara-server on Android: Android has no server build, and apps may not
 start downloaded executables. The code that downloads, updates and runs one
 is left out of that build altogether (`MAYARA_LOCAL_SERVER`), and Settings →
-Server shows only the network address. The plugin needs OpenCPN 5.14 or later,
+Server shows only the network address. When no server is found, the dialog that asks
+for its address first says that the server runs on another computer on the
+boat's network. The plugin needs OpenCPN 5.14 or later,
 the first release with plugin API 1.21 (5.12 stops at 1.20); without it the
 plugin does not load at all. Tested in OpenCPN 5.14.2 from Google Play on an
 Android 14 emulator: wxQt there fills very large circles even with a
