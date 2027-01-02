@@ -2359,13 +2359,12 @@ void mayara_pi::ShowSearchDialog() {
         "Looking for one on the network now. If it isn't found, enter its "
         "address below."));
 #else
-      _("This plugin does not talk to the radar itself. It shows the radar "
-        "from mayara-server, or from a Signal K server with mayara-server, "
-        "running on another computer on the boat's network: a Raspberry Pi "
-        "or a laptop wired to the radar, for example. It cannot run on this "
-        "device.\n\n"
-        "Looking for one on the network now. If it isn't found, enter its "
-        "address below."));
+      // Shorter than the desktop text: a phone held sideways has little
+      // height, and this dialog does not scroll.
+      _("This plugin shows the radar from mayara-server, or a Signal K "
+        "server with mayara-server, on another computer on the boat's "
+        "network. It cannot run on this device.\n\n"
+        "Looking for one now. If it isn't found, enter its address below."));
 #endif
   WrapLabel(intro, 400);
   top->Add(intro, 0, wxALL, 12);
