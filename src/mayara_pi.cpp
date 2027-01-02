@@ -2345,11 +2345,28 @@ void mayara_pi::ShowSearchDialog() {
                            wxDEFAULT_DIALOG_STYLE);
   m_search_dialog = dlg;
   auto* top = new wxBoxSizer(wxVERTICAL);
+  // First what the plugin needs at all: without it, a box asking for an
+  // address is the first anyone hears of a server, and it reads as if the
+  // plugin is broken rather than missing its other half.
   auto* intro = new wxStaticText(
       dlg, wxID_ANY,
-      _("Looking for a Signal K server with mayara-server on the network...\n\n"
-        "If it isn't found automatically, enter the address of your Signal K "
-        "server or a Mayara server below."));
+#if MAYARA_LOCAL_SERVER
+      _("This plugin does not talk to the radar itself. It shows the radar "
+        "from mayara-server, or from a Signal K server with mayara-server, "
+        "running on a computer on the boat's network: a Raspberry Pi or a "
+        "laptop wired to the radar, for example, or this computer (see "
+        "below).\n\n"
+        "Looking for one on the network now. If it isn't found, enter its "
+        "address below."));
+#else
+      _("This plugin does not talk to the radar itself. It shows the radar "
+        "from mayara-server, or from a Signal K server with mayara-server, "
+        "running on another computer on the boat's network: a Raspberry Pi "
+        "or a laptop wired to the radar, for example. It cannot run on this "
+        "device.\n\n"
+        "Looking for one on the network now. If it isn't found, enter its "
+        "address below."));
+#endif
   WrapLabel(intro, 400);
   top->Add(intro, 0, wxALL, 12);
 
