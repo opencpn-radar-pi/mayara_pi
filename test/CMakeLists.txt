@@ -43,6 +43,7 @@ set(MAYARA_UNIT_SRCS
     ${MAYARA_ROOT}/src/LabelPlacer.cpp
     ${MAYARA_ROOT}/src/NavForwarder.cpp
     ${MAYARA_ROOT}/src/KeyboardCursor.cpp
+    ${MAYARA_ROOT}/src/ServerVersion.cpp
 )
 
 set(MAYARA_TEST_SRCS
@@ -59,6 +60,7 @@ set(MAYARA_TEST_SRCS
     test_nav_forwarder.cpp
     test_keyboard_cursor.cpp
     test_guard_zone.cpp
+    test_server_version.cpp
 )
 
 add_executable(mayara_tests ${MAYARA_TEST_SRCS} ${MAYARA_UNIT_SRCS})
