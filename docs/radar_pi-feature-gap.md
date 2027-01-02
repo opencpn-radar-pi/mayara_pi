@@ -194,6 +194,13 @@ fixed server-side once the two endpoints were compared.
   no Signal K or NMEA source of its own -- so a GPS or AIS receiver on a USB
   port is enough. Not OpenCPN's heading while "Send heading to OpenCPN" is on
   (that is the radar's own), and never ARPA targets (ours among them).
+- **The local mayara-server for other computers** — done, needs
+  mayara-server 3.22 or later. radar_pi serves only its own computer. The
+  server the plugin runs here used to as well: it listens on 127.0.0.1 only.
+  "Let other computers use this server" in Settings starts it with `--share`,
+  so a tablet or a second plotter on the boat finds it too. It still stops
+  with OpenCPN, and only this computer may stop it or send it navigation. With
+  an older server the checkbox is greyed and says an update is needed.
 - **Target-mixer address** — not done. Forwarding to another host is
   mayara-server's business: it already serves every client on the network,
   which is the same job done once instead of per plugin.

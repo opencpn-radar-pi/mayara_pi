@@ -2531,6 +2531,17 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
   lbox->Add(dl, 0, wxBOTTOM, 6);
   auto* cb_wifi = new wxCheckBox(spage, wxID_ANY, _("Allow WiFi interfaces"));
   lbox->Add(cb_wifi, 0, wxBOTTOM, 6);
+  // Started by us, mayara-server serves this computer alone; this opens it to
+  // a tablet or another plotter on the boat. Needs a server that knows
+  // --share, so with an older one it is greyed and the note says why.
+  auto* cb_share = new wxCheckBox(spage, wxID_ANY,
+                                  _("Let other computers use this server"));
+  lbox->Add(cb_share, 0, wxBOTTOM, 2);
+  auto* share_note = new wxStaticText(
+      spage, wxID_ANY,
+      wxString::Format(_("Needs mayara-server %d.%d or newer."),
+                       MayaraServer::kShareMajor, MayaraServer::kShareMinor));
+  lbox->Add(share_note, 0, wxLEFT | wxBOTTOM, 6);
   // mayara-server would otherwise ask this itself, in a GUI most users of the
   // plugin never open; answering it here through MAYARA_TELEMETRY means they
   // are never asked twice, or not at all.
@@ -3013,6 +3024,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
   if (have_server) {
     const MayaraServer::LocalOptions& o = m_server->Options();
     cb_wifi->SetValue(o.allow_wifi);
+    cb_share->SetValue(o.share);
     cb_telemetry->SetValue(o.telemetry);
     vchoice->SetSelection(o.log_verbosity);
     int sel = 0;
@@ -3047,6 +3059,10 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
       dl->SetLabel(wxString::Format(
           _("Update to %s"), wxString::FromUTF8(m_server->Latest().tag.c_str())));
     cb_wifi->Enable(local && installed);
+    const bool can_share = have_server && m_server->CanShare();
+    cb_share->Enable(local && can_share);
+    share_note->Show(installed && !can_share);
+    share_note->Enable(local);
     cb_telemetry->Enable(local && installed);
     brand->Enable(local && installed);
     extra_args->Enable(local && installed);
@@ -3215,6 +3231,7 @@ void mayara_pi::ShowSettings(wxWindow* parent) {
   if (have_server) {
     MayaraServer::LocalOptions o;
     o.allow_wifi = cb_wifi->GetValue();
+    o.share = cb_share->GetValue();
     o.telemetry = cb_telemetry->GetValue();
     o.log_verbosity = vchoice->GetSelection();
     const int sel = brand->GetSelection();

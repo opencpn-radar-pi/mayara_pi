@@ -36,6 +36,7 @@
 #include <nlohmann/json.hpp>
 
 #include "LocalServerHttp.h"
+#include "ServerVersion.h"
 #include "WxCompat.h"
 #include "ocpn_plugin.h"
 
@@ -183,6 +184,7 @@ void MayaraServer::LoadConfig() {
   cfg->Read("LocalServerEnabled", &m_enabled, false);
   cfg->Read("LocalServerVersion", &m_installed_version);
   cfg->Read("LocalServerAllowWifi", &m_opts.allow_wifi, false);
+  cfg->Read("LocalServerShare", &m_opts.share, false);
   cfg->Read("LocalServerTelemetry", &m_opts.telemetry, true);
   long verbosity = 0;
   cfg->Read("LocalServerLogVerbosity", &verbosity, 0);
@@ -209,6 +211,7 @@ void MayaraServer::SaveConfig() {
   cfg->Write("LocalServerEnabled", m_enabled);
   cfg->Write("LocalServerVersion", m_installed_version);
   cfg->Write("LocalServerAllowWifi", m_opts.allow_wifi);
+  cfg->Write("LocalServerShare", m_opts.share);
   cfg->Write("LocalServerTelemetry", m_opts.telemetry);
   cfg->Write("LocalServerLogVerbosity", static_cast<long>(m_opts.log_verbosity));
   cfg->Write("LocalServerBrand",
@@ -307,6 +310,12 @@ void MayaraServer::Poll() {
   } else if (m_last_check != 0 && now - m_last_check >= kCheckIntervalSecs) {
     CheckLatest();
   }
+}
+
+bool MayaraServer::CanShare() const {
+  return Installed() &&
+         VersionAtLeast(std::string(m_installed_version.utf8_str()),
+                        kShareMajor, kShareMinor);
 }
 
 bool MayaraServer::UpdateAvailable() const {
@@ -446,6 +455,13 @@ bool MayaraServer::Start() {
   // server, wrong on the laptop this whole option exists for -- hence the
   // checkbox rather than a fixed choice either way.
   if (m_opts.allow_wifi) args += " --allow-wifi";
+  // --share opens this copy to the network: it listens on every interface
+  // and announces itself on mDNS, so a tablet or another plotter finds it.
+  // It still exits with us, and only this computer may stop it or send it
+  // navigation. The choice is kept whatever the version, but passed only to
+  // a server that knows the flag: older ones refuse to start with it, and an
+  // update then turns it on by itself.
+  if (m_opts.share && CanShare()) args += " --share";
   // The emulator is offered as a brand, but it is not one to the server:
   // --brand only narrows the search for real hardware, while the fake radar is
   // created solely for --emulator.
@@ -572,7 +588,8 @@ const std::vector<std::string>& MayaraServer::Brands() {
 }
 
 void MayaraServer::SetOptions(const LocalOptions& o) {
-  if (o.allow_wifi == m_opts.allow_wifi && o.brand == m_opts.brand &&
+  if (o.allow_wifi == m_opts.allow_wifi && o.share == m_opts.share &&
+      o.brand == m_opts.brand &&
       o.telemetry == m_opts.telemetry &&
       o.log_verbosity == m_opts.log_verbosity &&
       o.extra_args == m_opts.extra_args)

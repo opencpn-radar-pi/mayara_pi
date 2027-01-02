@@ -92,6 +92,10 @@ class MayaraServer : public wxEvtHandler {
   struct LocalOptions {
     bool allow_wifi = false;  // also search WiFi interfaces (server default:
                               // off, since a boat server is wired)
+    // Let other computers on the network use it too (--share): a tablet, or
+    // a second plotter. Off by default, and only passed to a server that
+    // knows the flag (see CanShare()); it still stops with OpenCPN.
+    bool share = false;
     // "" = look for any brand; otherwise one of Brands(). kEmulatorBrand is a
     // brand as far as the user is concerned, but the server takes it as its own
     // flag rather than a --brand value (--brand only filters the locator; the
@@ -122,6 +126,12 @@ class MayaraServer : public wxEvtHandler {
   // caller polls wxProcess::Exists() on the returned pid and reads the file
   // once it is gone. 0 when nothing is installed or it could not be started.
   long StartHelp(wxString* file) const;
+
+  // Whether the installed server takes --share: 3.22 and newer. Older ones
+  // refuse to start with a flag they do not know.
+  bool CanShare() const;
+  static constexpr int kShareMajor = 3;
+  static constexpr int kShareMinor = 22;
 
   bool Enabled() const { return m_enabled; }
   void SetEnabled(bool on);  // persisted; starts or stops the server
