@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **windows:** build a 64-bit plugin for 64-bit OpenCPN (#173) ([PR #173](https://github.com/opencpn-radar-pi/mayara_pi/pull/173))
 - pass OpenCPN's navigation and AIS on to the local server (#177) ([PR #177](https://github.com/opencpn-radar-pi/mayara_pi/pull/177))
 - work the radar picture, sliders and guard zones from the keyboard (#184) ([PR #184](https://github.com/opencpn-radar-pi/mayara_pi/pull/184))
+- let other computers use the mayara-server the plugin runs (#191) ([PR #191](https://github.com/opencpn-radar-pi/mayara_pi/pull/191))
 
 ### Changed
 
